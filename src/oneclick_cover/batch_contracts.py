@@ -110,12 +110,16 @@ def write_completion_manifest(
     *,
     batch_id: str,
     engine_identity: str,
+    batch_name: str | None = None,
     _publication_hook=None,
 ) -> BatchManifest:
     """Durably publish the manifest last; caller owns lifecycle synchronization."""
     root = Path(directory)
     if not root.is_dir() or not batch_id or not engine_identity:
         raise ValueError("A directory, batch ID, and engine identity are required.")
+    resolved_batch_name = batch_name if batch_name is not None else root.name
+    if not resolved_batch_name or Path(resolved_batch_name).name != resolved_batch_name:
+        raise ValueError("batch_name must be a non-empty directory name.")
     if (root / MANIFEST_NAME).exists():
         raise FileExistsError(f"Completion manifest already exists: {root / MANIFEST_NAME}")
     entries = sorted(
@@ -131,7 +135,7 @@ def write_completion_manifest(
         "version": MANIFEST_VERSION,
         "canonicalization": MANIFEST_CANONICALIZATION,
         "batch_id": batch_id,
-        "batch_name": root.name,
+        "batch_name": resolved_batch_name,
         "engine_identity": engine_identity,
         "files": [{"name": name, "sha256": digest} for name, digest in entries],
     }

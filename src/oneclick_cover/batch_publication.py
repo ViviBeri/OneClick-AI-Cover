@@ -128,6 +128,7 @@ def publish_batch(
             staging,
             batch_id=batch_id,
             engine_identity=engine_identity,
+            batch_name=final.name,
             _publication_hook=_publication_hook,
         )
         if final.exists():

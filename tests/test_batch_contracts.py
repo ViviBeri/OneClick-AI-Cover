@@ -403,3 +403,27 @@ def test_publication_lock_blocks_cancel_probe_after_rename_before_published(monk
     _assert_cancel_waits_at_hook(
         monkeypatch, tmp_path, "after_rename_before_published"
     )
+
+
+
+def test_publication_durability_precedes_published_transition(tmp_path, monkeypatch):
+    import oneclick_cover.batch_publication as publication
+
+    staging, final, manifest = _publish_inputs(tmp_path, batch_id="ordered")
+    events = []
+    real_sync = publication._sync_parent
+
+    def record_sync(parent):
+        events.append("durability")
+        real_sync(parent)
+
+    monkeypatch.setattr(publication, "_sync_parent", record_sync)
+    result = publish_batch(staging, final, manifest, threading.Lock())
+    events.append(result.state)
+
+    # The state transition follows the final durability step on every platform.
+    # Windows intentionally has no directory-fsync call; POSIX performs it.
+    assert events == ["durability", "PUBLISHED"]
+    if os.name != "nt":
+        assert events.count("durability") == 1
+    assert read_completion_manifest(final, expected_engine_identity="rvc@pinned-sha")
