@@ -8,6 +8,7 @@ import pytest
 
 from oneclick_cover import canonicalization
 from oneclick_cover.batch_contracts import (
+    BatchNameMismatch,
     EngineIdentityMismatch,
     ManifestParseError,
     OutputHashMismatch,
@@ -255,7 +256,6 @@ def test_manifest_writer_and_reader_use_shared_canonicalizer(monkeypatch, tmp_pa
 
 # M2.2a transactional publication regression coverage.
 import threading
-import time
 import wave
 
 from oneclick_cover.batch_publication import publish_batch
@@ -333,7 +333,7 @@ def test_manifest_batch_name_is_bound_to_containing_directory(tmp_path):
     write_completion_manifest(original, batch_id="bound", engine_identity="rvc@pinned-sha")
     moved = tmp_path / "renamed"
     original.rename(moved)
-    with pytest.raises(Exception, match="batch_name"):
+    with pytest.raises(BatchNameMismatch, match="batch_name"):
         read_completion_manifest(moved, expected_engine_identity="rvc@pinned-sha")
 
 

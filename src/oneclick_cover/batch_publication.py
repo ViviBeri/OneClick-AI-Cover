@@ -8,10 +8,9 @@ from __future__ import annotations
 
 import os
 import threading
-import wave
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, Mapping
+from typing import Mapping
 
 from soundfile import info as audio_info
 
