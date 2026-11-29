@@ -124,9 +124,11 @@ def publish_batch(
         _publication_hook("before_manifest_write")
         # This hook is deliberately inside the manifest-writing interval: it
         # lets tests hold the publisher while the manifest has not yet committed.
-        _publication_hook("during_manifest_write")
         written = write_completion_manifest(
-            staging, batch_id=batch_id, engine_identity=engine_identity
+            staging,
+            batch_id=batch_id,
+            engine_identity=engine_identity,
+            _publication_hook=_publication_hook,
         )
         if final.exists():
             raise FileExistsError(f"Batch destination already exists: {final}")

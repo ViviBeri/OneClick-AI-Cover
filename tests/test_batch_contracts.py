@@ -1,6 +1,7 @@
 import hashlib
 import json
 import os
+from pathlib import Path
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -258,7 +259,6 @@ import time
 import wave
 
 from oneclick_cover.batch_publication import publish_batch
-from oneclick_cover.batch_publication import _publication_hook as _unused_hook
 
 
 def _write_valid_wav(path, duration=1.0):
@@ -353,6 +353,8 @@ def _assert_cancel_waits_at_hook(monkeypatch, tmp_path, hook_point):
     entered = threading.Event()
     release = threading.Event()
     cancel_result = []
+    cancel_attempted = threading.Event()
+    cancel_acquired = threading.Event()
 
     def hook(point):
         if point == hook_point:
@@ -368,12 +370,17 @@ def _assert_cancel_waits_at_hook(monkeypatch, tmp_path, hook_point):
     assert entered.wait(timeout=5)
 
     def cancel_protocol_probe():
+        cancel_attempted.set()
         with lifecycle_lock:
             cancel_result.append("already_completed" if final.exists() else "not_published")
+            cancel_acquired.set()
 
     canceller = threading.Thread(target=cancel_protocol_probe, daemon=True)
     canceller.start()
-    # Positive liveness observation: thread B is still blocked on the held lock.
+    assert cancel_attempted.wait(timeout=5)
+    # Positive bounded observation: B attempted acquisition but cannot acquire
+    # while A is held at the deterministic hook barrier.
+    assert not cancel_acquired.wait(timeout=0.1)
     assert canceller.is_alive()
     release.set()
     publisher.join(timeout=5)

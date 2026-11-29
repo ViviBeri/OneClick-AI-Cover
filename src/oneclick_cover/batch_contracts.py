@@ -110,6 +110,7 @@ def write_completion_manifest(
     *,
     batch_id: str,
     engine_identity: str,
+    _publication_hook=None,
 ) -> BatchManifest:
     """Durably publish the manifest last; caller owns lifecycle synchronization."""
     root = Path(directory)
@@ -142,6 +143,8 @@ def write_completion_manifest(
     temporary = Path(temporary_name)
     try:
         with os.fdopen(descriptor, "wb") as stream:
+            if _publication_hook is not None:
+                _publication_hook("during_manifest_write")
             stream.write(encoded)
             stream.flush()
             os.fsync(stream.fileno())
