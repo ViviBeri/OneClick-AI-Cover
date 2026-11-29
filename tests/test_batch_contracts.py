@@ -250,3 +250,149 @@ def test_manifest_writer_and_reader_use_shared_canonicalizer(monkeypatch, tmp_pa
     assert canonical_calls[1] == written_payload_bytes
     assert canonical_calls[0] == canonical_calls[2]
     assert hashlib.sha256(canonical_calls[2]).hexdigest() == original_self_hash
+
+
+# M2.2a transactional publication regression coverage.
+import threading
+import time
+import wave
+
+from oneclick_cover.batch_publication import publish_batch
+from oneclick_cover.batch_publication import _publication_hook as _unused_hook
+
+
+def _write_valid_wav(path, duration=1.0):
+    with wave.open(str(path), "wb") as output:
+        output.setnchannels(1)
+        output.setsampwidth(2)
+        output.setframerate(8000)
+        output.writeframes(b"\\x00\\x00" * int(8000 * duration))
+
+
+def _publish_inputs(tmp_path, batch_id="batch-publish", duration=1.0, tolerance=0.02):
+    staging = tmp_path / f".staging-{batch_id}"
+    staging.mkdir()
+    _write_valid_wav(staging / "track.wav", duration)
+    final = tmp_path / "published"
+    manifest = {
+        "batch_id": batch_id,
+        "engine_identity": "rvc@pinned-sha",
+        "input_duration_seconds": duration,
+        "duration_tolerance_seconds": tolerance,
+    }
+    return staging, final, manifest
+
+
+def test_publish_batch_commits_with_one_rename_and_valid_manifest(tmp_path, monkeypatch):
+    import oneclick_cover.batch_publication as publication
+
+    staging, final, manifest = _publish_inputs(tmp_path)
+    calls = []
+    real_rename = publication.os.rename
+
+    def record_rename(source, destination):
+        calls.append((Path(source), Path(destination)))
+        return real_rename(source, destination)
+
+    monkeypatch.setattr(publication.os, "rename", record_rename)
+    result = publish_batch(staging, final, manifest, threading.Lock())
+    assert result.state == "PUBLISHED"
+    assert calls == [(staging, final)]
+    loaded = read_completion_manifest(final, expected_engine_identity="rvc@pinned-sha")
+    assert loaded.batch_id == manifest["batch_id"]
+
+
+def test_publish_batch_rejects_existing_destination_without_overwrite(tmp_path):
+    staging, final, manifest = _publish_inputs(tmp_path)
+    final.mkdir()
+    (final / "keep.txt").write_text("keep", encoding="utf-8")
+    with pytest.raises(FileExistsError):
+        publish_batch(staging, final, manifest, threading.Lock())
+    assert (final / "keep.txt").read_text(encoding="utf-8") == "keep"
+    assert staging.exists()
+
+
+def test_publish_batch_rejects_invalid_wav_header(tmp_path):
+    staging, final, manifest = _publish_inputs(tmp_path)
+    (staging / "track.wav").write_bytes(b"not a wav")
+    with pytest.raises(ValueError, match="invalid WAV header"):
+        publish_batch(staging, final, manifest, threading.Lock())
+
+
+def test_publish_batch_rejects_duration_outside_tolerance(tmp_path):
+    staging, final, manifest = _publish_inputs(tmp_path, duration=1.0, tolerance=0.01)
+    _write_valid_wav(staging / "track.wav", duration=1.5)
+    with pytest.raises(ValueError, match="duration"):
+        publish_batch(staging, final, manifest, threading.Lock())
+
+
+def test_manifest_batch_name_is_bound_to_containing_directory(tmp_path):
+    original = tmp_path / "original"
+    original.mkdir()
+    (original / "track.wav").write_bytes(b"audio")
+    write_completion_manifest(original, batch_id="bound", engine_identity="rvc@pinned-sha")
+    moved = tmp_path / "renamed"
+    original.rename(moved)
+    with pytest.raises(Exception, match="batch_name"):
+        read_completion_manifest(moved, expected_engine_identity="rvc@pinned-sha")
+
+
+def test_publish_batch_rejects_non_sibling_staging_and_final_paths(tmp_path):
+    staging, final, manifest = _publish_inputs(tmp_path)
+    other = tmp_path / "elsewhere"
+    other.mkdir()
+    with pytest.raises(ValueError, match="siblings"):
+        publish_batch(staging, other / "published", manifest, threading.Lock())
+
+
+def _assert_cancel_waits_at_hook(monkeypatch, tmp_path, hook_point):
+    import oneclick_cover.batch_publication as publication
+
+    staging, final, manifest = _publish_inputs(tmp_path, batch_id=f"race-{hook_point}")
+    lifecycle_lock = threading.Lock()
+    entered = threading.Event()
+    release = threading.Event()
+    cancel_result = []
+
+    def hook(point):
+        if point == hook_point:
+            entered.set()
+            assert release.wait(timeout=5)
+
+    monkeypatch.setattr(publication, "_publication_hook", hook)
+    publisher = threading.Thread(
+        target=lambda: publish_batch(staging, final, manifest, lifecycle_lock),
+        daemon=True,
+    )
+    publisher.start()
+    assert entered.wait(timeout=5)
+
+    def cancel_protocol_probe():
+        with lifecycle_lock:
+            cancel_result.append("already_completed" if final.exists() else "not_published")
+
+    canceller = threading.Thread(target=cancel_protocol_probe, daemon=True)
+    canceller.start()
+    # Positive liveness observation: thread B is still blocked on the held lock.
+    assert canceller.is_alive()
+    release.set()
+    publisher.join(timeout=5)
+    canceller.join(timeout=5)
+    assert not publisher.is_alive()
+    assert not canceller.is_alive()
+    assert cancel_result == ["already_completed"]
+    assert read_completion_manifest(final, expected_engine_identity="rvc@pinned-sha")
+
+
+def test_publication_lock_blocks_cancel_probe_before_and_during_manifest_write(monkeypatch, tmp_path):
+    _assert_cancel_waits_at_hook(monkeypatch, tmp_path, "before_manifest_write")
+    # The second invocation gets a fresh tmp_path child and rebinds the hook.
+    nested = tmp_path / "during"
+    nested.mkdir()
+    _assert_cancel_waits_at_hook(monkeypatch, nested, "during_manifest_write")
+
+
+def test_publication_lock_blocks_cancel_probe_after_rename_before_published(monkeypatch, tmp_path):
+    _assert_cancel_waits_at_hook(
+        monkeypatch, tmp_path, "after_rename_before_published"
+    )

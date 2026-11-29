@@ -70,6 +70,10 @@ class EngineIdentityMismatch(ManifestValidationError):
     """Raised when the manifest belongs to a different conversion engine."""
 
 
+class BatchNameMismatch(ManifestValidationError):
+    """Raised when a manifest is moved outside its named batch directory."""
+
+
 @dataclass(frozen=True)
 class BatchManifest:
     batch_id: str
@@ -126,6 +130,7 @@ def write_completion_manifest(
         "version": MANIFEST_VERSION,
         "canonicalization": MANIFEST_CANONICALIZATION,
         "batch_id": batch_id,
+        "batch_name": root.name,
         "engine_identity": engine_identity,
         "files": [{"name": name, "sha256": digest} for name, digest in entries],
     }
@@ -179,9 +184,12 @@ def read_completion_manifest(
         raise ManifestParseError("Unsupported completion manifest version.")
     batch_id = payload.get("batch_id")
     engine_identity = payload.get("engine_identity")
+    batch_name = payload.get("batch_name")
     files = payload.get("files")
     if not isinstance(batch_id, str) or not batch_id:
         raise ManifestParseError("Completion manifest batch_id is invalid.")
+    if not isinstance(batch_name, str) or batch_name != root.name:
+        raise BatchNameMismatch("Completion manifest batch_name does not match its containing directory.")
     if engine_identity != expected_engine_identity:
         raise EngineIdentityMismatch("Completion manifest engine identity does not match.")
     if not isinstance(files, list):
@@ -258,17 +266,13 @@ def sweep_stale_staging(
         return ()
     removed: list[Path] = []
     for candidate in root.iterdir():
-        if (
-            not candidate.is_dir()
-            or not candidate.name.startswith(STAGING_PREFIX)
-            or not (candidate / ".cleanup_pending").is_file()
-        ):
+        if not candidate.is_dir() or not candidate.name.startswith(STAGING_PREFIX):
             continue
         try:
             modified = datetime.fromtimestamp(
                 candidate.stat().st_mtime, tz=timezone.utc
             )
-            if modified >= cutoff:
+            if modified >= cutoff or not (candidate / ".cleanup_pending").is_file():
                 continue
             # A valid manifest protects published output; corrupt markers do not.
             if _has_valid_completion_manifest(candidate):
