@@ -468,3 +468,43 @@ def test_v1_jcs_manifest_is_valid_and_protects_staging_from_sweeper(tmp_path):
     assert staging.exists()
 
 
+
+
+def test_publication_durability_precedes_published_transition(tmp_path, monkeypatch):
+    import oneclick_cover.batch_publication as publication
+
+    staging, final, manifest = _publish_inputs(tmp_path, batch_id="ordered")
+    events = []
+    real_rename = publication.os.rename
+    fsync_count = 0
+
+    def record_fsync(descriptor):
+        nonlocal fsync_count
+        fsync_count += 1
+        events.append("fsync_manifest" if fsync_count == 1 else "fsync_parent")
+
+    def record_rename(source, destination):
+        events.append("rename_staging_to_final")
+        return real_rename(source, destination)
+
+    monkeypatch.setattr(publication.os, "rename", record_rename)
+    result = publish_batch(
+        staging, final, manifest, threading.Lock(), _fsync=record_fsync
+    )
+    events.append(result.state)
+
+    expected = ["fsync_manifest", "rename_staging_to_final"]
+    if os.name != "nt":
+        expected.append("fsync_parent")
+    expected.append("PUBLISHED")
+    assert events == expected
+    assert read_completion_manifest(final, expected_engine_identity="rvc@pinned-sha")
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX parent-directory fsync is unsupported on Windows")
+def test_parent_directory_sync_invokes_injected_fsync(tmp_path):
+    import oneclick_cover.batch_publication as publication
+
+    calls = []
+    publication._sync_parent(tmp_path, lambda descriptor: calls.append(descriptor))
+    assert len(calls) == 1
