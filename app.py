@@ -13,6 +13,7 @@ from oneclick_cover.pipeline import run_cover_pipeline
 from oneclick_cover.training import launch_training_ui
 from oneclick_cover.dataset import prepare_recordings
 from oneclick_cover.dataset_quality import format_dataset_quality_report
+from oneclick_cover.training_manifest import create_training_manifest
 from oneclick_cover.settings import ROOT
 from oneclick_cover.system_check import collect_system_info, format_system_report
 from oneclick_cover.api_server import LocalApiServer
@@ -113,15 +114,20 @@ def refresh_job_history():
         return []
     return format_job_history(_active_job_store.list())
 
-def prepare_training_dataset(uploaded_files, dataset_name, progress=gr.Progress()):
+def prepare_training_dataset(uploaded_files, dataset_name, rights_confirmed, progress=gr.Progress()):
+    if not rights_confirmed:
+        raise gr.Error("Rights confirmation required. Prepare only recordings of your own voice or a voice you are explicitly authorized to train.")
     try:
         progress(0.1, desc="Checking recordings")
         folder, count = prepare_recordings(uploaded_files or [], dataset_name, ROOT / "datasets")
         quality_report = format_dataset_quality_report(folder)
-        progress(1.0, desc="Recordings prepared and inspected")
+        manifest_path = create_training_manifest(folder, ROOT / "datasets", rights_confirmed=True)
+        progress(1.0, desc="Recordings inspected and manifest written")
         status = (
-            f"Prepared {count} recording(s). Use this folder path in the upstream RVC training UI.\n\n"
+            f"Prepared {count} recording(s). Use this folder path in the upstream RVC training UI.\n"
+            f"Private manifest: {manifest_path.name}\n\n"
             f"{quality_report}\n\n"
+            "The manifest records each WAV file's SHA-256 and audio metadata; it does not contain audio. "
             "Listen to every recording before training. The report cannot verify speaker identity, voice activity, consent, or model quality."
         )
         return str(folder), status
@@ -445,14 +451,17 @@ Upload recordings of your own voice, or recordings you have explicit permission 
 - Avoid backing music, reverb, clipping, noise, and other speakers. Listen to the prepared WAV files.
 - The quality report measures duration, loudness, clipping, sample rate, and channels. It cannot prove voice activity or speaker consistency.
 - This step prepares and inspects files only; training remains in the upstream RVC interface.
+- A local training_manifest.json records WAV hashes and audio metadata for reproducibility; it contains no audio and stays in your dataset folder.
+- Confirm that you own or are explicitly authorized to train on every recording.
 - The installer includes a managed FFmpeg package for conversion. See the [personal voice training guide](https://github.com/ViviBeri/OneClick-AI-Cover/blob/main/docs/VOICE_TRAINING_QUICKSTART.md).
 """)
             dataset_name=gr.Textbox(label="Dataset folder name",value="MyVoice")
             recording_files=gr.File(label="Recordings (select multiple)",file_count="multiple",file_types=[".wav",".mp3",".flac",".m4a",".ogg",".aac"],type="filepath")
+            dataset_rights=gr.Checkbox(label="I own or have explicit permission to train on every voice recording selected above.",value=False)
             prepare_button=gr.Button("Prepare recordings",variant="primary")
             dataset_path=gr.Textbox(label="Prepared dataset path (copy into RVC training UI)",interactive=False)
             dataset_status=gr.Textbox(label="Preparation and quality report",lines=14,interactive=False)
-            prepare_button.click(fn=prepare_training_dataset,inputs=[recording_files,dataset_name],outputs=[dataset_path,dataset_status])
+            prepare_button.click(fn=prepare_training_dataset,inputs=[recording_files,dataset_name,dataset_rights],outputs=[dataset_path,dataset_status])
         with gr.Tab("System Check"):
             system_report=gr.Markdown(run_system_check())
             gr.Button("Re-check").click(fn=run_system_check,inputs=[],outputs=[system_report])
