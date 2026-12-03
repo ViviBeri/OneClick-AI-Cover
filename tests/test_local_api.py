@@ -51,6 +51,7 @@ def test_api_rejects_untrusted_model_and_path_traversal(api_fixture):
     payload = {
         "song_name": "song.wav",
         "model_name": "trusted.pth",
+        "rights_confirmed": True,
         "trust_confirmed": False,
     }
     assert client.post("/jobs", json=payload, headers=headers).status_code == 400
@@ -118,3 +119,39 @@ def test_api_rejects_non_loopback_host_headers(api_fixture):
     )
     assert response.status_code == 403
     assert response.json()["detail"] == "The local API only accepts loopback hosts."
+
+
+
+def test_api_requires_rights_confirmation_separately_from_model_trust(api_fixture, monkeypatch):
+    client, runner, _ = api_fixture
+    headers = auth()
+    payload = {
+        "song_name": "song.wav",
+        "model_name": "trusted.pth",
+        "trust_confirmed": True,
+    }
+
+    missing = client.post("/jobs", json=payload, headers=headers)
+    assert missing.status_code == 422
+
+    payload["rights_confirmed"] = False
+    rejected = client.post("/jobs", json=payload, headers=headers)
+    assert rejected.status_code == 400
+    assert rejected.json()["detail"] == (
+        "Source-song and target-voice rights confirmation is required."
+    )
+
+    payload["rights_confirmed"] = True
+    payload["trust_confirmed"] = False
+    untrusted = client.post("/jobs", json=payload, headers=headers)
+    assert untrusted.status_code == 400
+    assert untrusted.json()["detail"] == "Voice-model trust acknowledgement is required."
+
+    monkeypatch.setattr(runner, "submit", lambda task: runner.store.create())
+    accepted = client.post(
+        "/jobs",
+        json={**payload, "trust_confirmed": True},
+        headers=headers,
+    )
+    assert accepted.status_code == 202
+    assert accepted.json()["status"] == JobStatus.QUEUED.value
