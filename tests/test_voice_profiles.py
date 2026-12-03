@@ -181,6 +181,13 @@ def test_unverified_legacy_profile_is_valid_but_not_eligible():
         assert_profile_eligible(profile)
 
 
+
+def test_lifecycle_unverified_state_is_independent_of_confirmed_consent():
+    profile = make_profile()
+    profile["status"] = "unverified"
+    profile["provenance"] = {"status": "unknown", "source": None, "details": None}
+    assert validate_voice_profile(profile)["consent"]["status"] == "confirmed"
+
 def test_ready_profile_requires_known_provenance():
     profile = make_profile()
     profile["provenance"] = {"status": "unknown", "source": None, "details": None}
