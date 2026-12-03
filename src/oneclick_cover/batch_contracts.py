@@ -281,7 +281,13 @@ def _has_valid_completion_manifest(directory: Path) -> bool:
             isinstance(engine_identity, str)
             and bool(engine_identity)
             and read_completion_manifest(
-                directory, expected_engine_identity=engine_identity
+                directory,
+                expected_engine_identity=engine_identity,
+                expected_batch_name=(
+                    payload.get("batch_name")
+                    if isinstance(payload.get("batch_name"), str)
+                    else None
+                ),
             ) is not None
         )
     except (OSError, UnicodeError, json.JSONDecodeError, ManifestValidationError, TypeError):

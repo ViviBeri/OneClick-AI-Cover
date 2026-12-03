@@ -59,6 +59,7 @@ def _validate_staged_wavs(
     outputs = sorted(
         path for path in staging_dir.iterdir()
         if path.is_file() and path.name != MANIFEST_NAME
+        and not path.name.startswith(".complete-")
     )
     if not outputs:
         raise ValueError("A batch must contain at least one staged WAV output.")
