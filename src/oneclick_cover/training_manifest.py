@@ -23,7 +23,7 @@ def create_training_manifest(
     dataset_root: Path,
     rights_confirmed: bool,
 ) -> Path:
-    """Write a private, reproducible inventory for a prepared RVC dataset."""
+    """Write a private inventory for prepared RVC recordings only."""
     if not rights_confirmed:
         raise ValueError(
             "Confirm that you own or are explicitly authorized to train on every voice recording."
@@ -34,9 +34,11 @@ def create_training_manifest(
     if folder.parent != root or not folder.is_dir():
         raise ValueError("Dataset folder must be an existing direct child of the managed dataset folder.")
 
-    recordings = sorted(folder.glob("*.wav"), key=lambda item: item.name.casefold())
+    # Match the exact naming contract produced by prepare_recordings() and
+    # inspected by dataset_quality.py; ignore unrelated WAVs in the folder.
+    recordings = sorted(folder.glob("recording_*.wav"), key=lambda item: item.name.casefold())
     if not recordings:
-        raise ValueError("The dataset contains no WAV recordings.")
+        raise ValueError("The dataset contains no prepared recording_*.wav files.")
 
     entries = []
     for path in recordings:
