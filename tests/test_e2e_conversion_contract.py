@@ -44,3 +44,10 @@ def test_real_conversion_requires_and_forwards_model_trust_acknowledgement():
     )
     assert trust_keyword is not None
     assert isinstance(trust_keyword.value, ast.Constant) and trust_keyword.value.value is True
+
+    rights_keyword = next(
+        (keyword for keyword in generate_calls[0].keywords if keyword.arg == "rights_confirmed"),
+        None,
+    )
+    assert rights_keyword is not None
+    assert isinstance(rights_keyword.value, ast.Constant) and rights_keyword.value.value is True
