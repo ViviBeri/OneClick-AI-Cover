@@ -22,6 +22,7 @@ class CreateJobRequest(BaseModel):
     vocal_gain: float = Field(default=1.0, ge=0.2, le=2.0)
     instrumental_gain: float = Field(default=0.85, ge=0.2, le=2.0)
     output_format: Literal["WAV", "MP3"] = "WAV"
+    rights_confirmed: bool
     trust_confirmed: bool
 
 
@@ -111,6 +112,11 @@ def create_local_api(
 
     @app.post("/jobs", status_code=202, dependencies=[Depends(authenticate)])
     def create_job(request: CreateJobRequest) -> dict:
+        if not request.rights_confirmed:
+            raise HTTPException(
+                status_code=400,
+                detail="Source-song and target-voice rights confirmation is required.",
+            )
         if not request.trust_confirmed:
             raise HTTPException(status_code=400, detail="Voice-model trust acknowledgement is required.")
         song = require_upload(request.song_name)
