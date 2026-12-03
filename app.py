@@ -122,9 +122,11 @@ def prepare_training_dataset(uploaded_files, dataset_name, progress=gr.Progress(
         logging.exception("Dataset preparation failed")
         raise gr.Error(str(exc)) from exc
 
-def generate(song, model, pitch, vocal_gain, instrumental_gain, fmt, demucs_device="cpu", demucs_segment=5.0, demucs_timeout=1800, separation_backend="demucs", index_name=None, index_rate=0.75, trust_confirmed=False, progress=gr.Progress()):
+def generate(song, model, pitch, vocal_gain, instrumental_gain, fmt, demucs_device="cpu", demucs_segment=5.0, demucs_timeout=1800, separation_backend="demucs", index_name=None, index_rate=0.75, trust_confirmed=False, rights_confirmed=False, progress=gr.Progress()):
     if not song: raise gr.Error("Choose an input song first.")
     if not model: raise gr.Error("Add an authorized .pth model to models/voices, then refresh.")
+    if not rights_confirmed:
+        raise gr.Error("Rights confirmation required. Use only source audio and target voices you own or are explicitly authorized to use.")
     if not trust_confirmed:
         raise gr.Error("Trust acknowledgement required. RVC may deserialize .pth pickle payloads and execute code; this checkbox does not sandbox the checkpoint.")
 
@@ -394,8 +396,10 @@ with gr.Blocks(title="OneClick AI Cover — Studio", elem_id="oneclick-studio") 
             with gr.Row():
                 song=gr.File(label="Song (MP3/WAV/FLAC)",file_types=[".mp3",".wav",".flac"],type="filepath")
                 model=gr.Dropdown(label="RVC voice model (.pth)",choices=models())
+            rights_generate=gr.Checkbox(label="I own or have permission to use this source song and target voice.",value=False)
             trust_generate=gr.Checkbox(label="I trust this .pth checkpoint and its publisher. I understand RVC may deserialize pickle data and execute code; this acknowledgement does not sandbox the file.",value=False)
-            model.change(fn=lambda: False, inputs=[], outputs=trust_generate)
+            song.change(fn=lambda: False, inputs=[], outputs=rights_generate)
+            model.change(fn=lambda: (False, False), inputs=[], outputs=[trust_generate, rights_generate])
             refresh=gr.Button("Refresh models")
             refresh.click(refresh_models, inputs=[], outputs=model)
             pitch=gr.Slider(-12,12,value=0,step=1,label="Pitch shift")
@@ -414,7 +418,7 @@ with gr.Blocks(title="OneClick AI Cover — Studio", elem_id="oneclick-studio") 
             go=gr.Button("Generate cover",variant="primary")
             audio=gr.Audio(type="filepath",label="Finished cover")
             status=gr.Textbox(label="Status")
-            go.click(generate,inputs=[song,model,pitch,vocal_gain,instrumental_gain,fmt,demucs_device,demucs_segment,demucs_timeout,separation_backend,index_name,index_rate,trust_generate],outputs=[audio,status])
+            go.click(generate,inputs=[song,model,pitch,vocal_gain,instrumental_gain,fmt,demucs_device,demucs_segment,demucs_timeout,separation_backend,index_name,index_rate,trust_generate,rights_generate],outputs=[audio,status])
         with gr.Tab("Job History"):
             gr.Markdown("## Recent local cover jobs\nCompleted and failed generations are retained in the local SQLite database. The table shows the latest 100 jobs; audio files remain in the output folder.")
             history_refresh = gr.Button("Refresh job history")

@@ -184,6 +184,7 @@ def main() -> int:
             0.85,
             "WAV",
             trust_confirmed=True,
+            rights_confirmed=True,
             progress=lambda *args, **kwargs: None,
         )
         report["stages"]["generate_seconds"] = round(time.monotonic() - stage_started, 1)

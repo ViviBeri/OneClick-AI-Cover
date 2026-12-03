@@ -86,6 +86,10 @@ See the [VoiceProfile and VocalPerformanceDescriptor contracts](docs/ENGINE_CONT
 
 Python does not need to be installed manually. Keep the complete terminal output if installation fails; see [Troubleshooting](docs/troubleshooting.md).
 
+## Produce your first real cover
+
+Follow the [first real local cover guide](docs/FIRST_REAL_COVER.md) for the exact Windows application workflow, required authorized voice checkpoint, output checks, and troubleshooting evidence. The repository does not bundle a target voice model; a short recording is not a standard RVC checkpoint.
+
 ## Architecture
 
 The original song supplies the performance reference; the user's voice recording or dedicated model supplies the target voice identity. The app separates the original vocal and instrumental, analyses the vocal performance, converts the vocal with a compatible backend, validates the result, and mixes it with the original instrumental. Both voice-input modes share one target-voice contract.
