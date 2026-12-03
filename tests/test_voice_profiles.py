@@ -127,7 +127,7 @@ def test_artifact_hash_and_content_address_must_match():
         validate_voice_profile(profile)
 
 
-@pytest.mark.parametrize("locator", ["../outside/model.pth", "/absolute/model.pth", "C:/model.pth", "a//b"])
+@pytest.mark.parametrize("locator", ["../outside/model.pth", "/absolute/model.pth", "C:/model.pth", "a//b", r"managed\model.pth"])
 def test_artifact_locator_cannot_escape_or_leave_managed_store(locator):
     profile = make_profile()
     profile["artifacts"][0]["storage_locator"] = locator
