@@ -137,7 +137,8 @@ def _validate_artifacts(value: Any, mode: str) -> list[Mapping[str, Any]]:
             _fail(f"{context}.artifact_id must be sha256:<sha256>.")
         role = _require_string(artifact["role"], f"{context}.role")
         locator = _require_string(artifact["storage_locator"], f"{context}.storage_locator")
-        if locator.startswith(("/", "\\\\")) or "\\\\" in locator:
+        backslash = chr(92)
+        if locator.startswith(("/", backslash)) or backslash in locator:
             _fail(f"{context}.storage_locator must be a relative POSIX managed-store path.")
         parts = locator.split("/")
         if any(part in {"", ".", ".."} for part in parts) or ":" in parts[0]:
