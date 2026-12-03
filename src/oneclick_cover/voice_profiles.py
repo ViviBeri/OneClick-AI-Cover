@@ -214,6 +214,14 @@ def _validate_consent(value: Any) -> Mapping[str, Any]:
 def validate_voice_profile(profile: Any) -> dict[str, Any]:
     """Validate and return a VoiceProfile mapping without silently normalizing it."""
     payload = _require_object(profile, "VoiceProfile")
+    if "schema_version" not in payload:
+        raise UnsupportedSchemaVersionError("VoiceProfile schema_version is missing.")
+    version = payload["schema_version"]
+    if isinstance(version, bool) or not isinstance(version, int) or version != VOICE_PROFILE_SCHEMA_VERSION:
+        raise UnsupportedSchemaVersionError(
+            f"Unsupported VoiceProfile schema_version: {version!r}; supported version is "
+            f"{VOICE_PROFILE_SCHEMA_VERSION}."
+        )
     _require_exact_keys(
         payload,
         {
@@ -223,12 +231,6 @@ def validate_voice_profile(profile: Any) -> dict[str, Any]:
         },
         "VoiceProfile",
     )
-    version = payload["schema_version"]
-    if isinstance(version, bool) or not isinstance(version, int) or version != VOICE_PROFILE_SCHEMA_VERSION:
-        raise UnsupportedSchemaVersionError(
-            f"Unsupported VoiceProfile schema_version: {version!r}; supported version is "
-            f"{VOICE_PROFILE_SCHEMA_VERSION}."
-        )
     _require_string(payload["profile_id"], "profile_id", pattern=re.compile(r"^vp_[A-Za-z0-9_-]{1,124}$"))
     parent_id = payload["derived_from_profile_id"]
     if parent_id is not None:
@@ -237,10 +239,10 @@ def validate_voice_profile(profile: Any) -> dict[str, Any]:
             _fail("A VoiceProfile cannot derive from itself.")
     _require_string(payload["display_name"], "display_name")
     mode = payload["mode"]
-    if mode not in PROFILE_MODES:
+    if not isinstance(mode, str) or mode not in PROFILE_MODES:
         _fail("mode must be reference, trained, or imported.")
     status = payload["status"]
-    if status not in PROFILE_STATUSES:
+    if not isinstance(status, str) or status not in PROFILE_STATUSES:
         _fail("status is not supported.")
     engine = _validate_engine_identity(payload["engine_identity"])
     _validate_artifacts(payload["artifacts"], mode)
@@ -248,8 +250,8 @@ def validate_voice_profile(profile: Any) -> dict[str, Any]:
         _fail("reference profiles require a reference-conditioned engine capability.")
     provenance = _validate_provenance(payload["provenance"])
     consent = _validate_consent(payload["consent"])
-    if consent["status"] == "unverified" and status == "ready":
-        _fail("A profile with unverified consent cannot have ready status.")
+    if status == "ready" and consent["status"] != "confirmed":
+        _fail("A ready profile requires confirmed consent.")
     if status == "unverified" and consent["status"] == "confirmed":
         _fail("A confirmed-consent profile must use a lifecycle status other than unverified.")
     if status == "ready" and provenance["status"] != "known":
@@ -286,10 +288,10 @@ def deserialize_voice_profile(data: bytes | str) -> dict[str, Any]:
 def assert_profile_eligible(profile: Any) -> dict[str, Any]:
     """Fail closed unless the immutable snapshot has known provenance and confirmed consent."""
     payload = validate_voice_profile(profile)
-    if payload["status"] != "ready":
-        raise VoiceProfileNotEligibleError("VoiceProfile status is not ready.")
-    if payload["provenance"]["status"] != "known":
-        raise VoiceProfileNotEligibleError("VoiceProfile provenance is unverified.")
     if payload["consent"]["status"] != "confirmed":
         raise VoiceProfileNotEligibleError("VoiceProfile consent is not confirmed.")
+    if payload["provenance"]["status"] != "known":
+        raise VoiceProfileNotEligibleError("VoiceProfile provenance is unverified.")
+    if payload["status"] != "ready":
+        raise VoiceProfileNotEligibleError("VoiceProfile status is not ready.")
     return payload
