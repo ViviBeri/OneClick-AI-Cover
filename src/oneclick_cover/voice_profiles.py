@@ -52,6 +52,8 @@ def _require_exact_keys(
     required: set[str],
     context: str,
 ) -> None:
+    if any(not isinstance(key, str) or not key.isascii() for key in value):
+        _fail(f"{context} contains a non-ASCII or non-string field name.")
     actual = set(value)
     missing = required - actual
     unknown = actual - required
@@ -169,7 +171,7 @@ def _validate_provenance(value: Any) -> Mapping[str, Any]:
     provenance = _require_object(value, "provenance")
     _require_exact_keys(provenance, {"status", "source", "details"}, "provenance")
     status = provenance["status"]
-    if status not in PROVENANCE_STATUSES:
+    if not isinstance(status, str) or status not in PROVENANCE_STATUSES:
         _fail("provenance.status must be known or unknown.")
     if status == "known":
         _require_string(provenance["source"], "provenance.source")
@@ -191,7 +193,7 @@ def _validate_consent(value: Any) -> Mapping[str, Any]:
         "consent",
     )
     status = consent["status"]
-    if status not in CONSENT_STATUSES:
+    if not isinstance(status, str) or status not in CONSENT_STATUSES:
         _fail("consent.status must be confirmed, unverified, or revoked.")
     metadata = (
         "attestation_id", "statement_version", "statement_sha256",
