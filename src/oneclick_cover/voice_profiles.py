@@ -254,8 +254,6 @@ def validate_voice_profile(profile: Any) -> dict[str, Any]:
     consent = _validate_consent(payload["consent"])
     if status == "ready" and consent["status"] != "confirmed":
         _fail("A ready profile requires confirmed consent.")
-    if status == "unverified" and consent["status"] == "confirmed":
-        _fail("A confirmed-consent profile must use a lifecycle status other than unverified.")
     if status == "ready" and provenance["status"] != "known":
         _fail("A ready profile requires known provenance.")
     if not isinstance(payload["evaluation_records"], list):
