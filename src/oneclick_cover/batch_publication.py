@@ -17,6 +17,8 @@ from soundfile import info as audio_info
 from oneclick_cover.batch_contracts import (
     MANIFEST_NAME,
     BatchManifest,
+    commit_completion_manifest,
+    read_completion_manifest,
     write_completion_manifest,
 )
 
@@ -73,7 +75,7 @@ def _validate_staged_wavs(
             )
 
 
-def _sync_parent(parent: Path) -> None:
+def _sync_parent(parent: Path, _fsync=os.fsync) -> None:
     """Persist rename metadata on POSIX; Windows relies on NTFS journaling.
 
     Windows directory-handle FlushFileBuffers is not a supported durability
@@ -83,7 +85,7 @@ def _sync_parent(parent: Path) -> None:
         return
     descriptor = os.open(parent, os.O_RDONLY)
     try:
-        os.fsync(descriptor)
+        _fsync(descriptor)
     finally:
         os.close(descriptor)
 
@@ -93,12 +95,18 @@ def publish_batch(
     final_dir: Path,
     manifest: Mapping[str, object],
     lifecycle_lock: threading.Lock,
+    *,
+    _fsync=os.fsync,
 ) -> PublishOutcome:
     """Validate, manifest, atomically rename, sync, then mark PUBLISHED.
 
     The lock is held continuously across manifest creation, the single directory
     rename, parent-directory sync, and the PUBLISHED outcome transition. The
-    destination is checked immediately before rename. A narrow external-process
+    caller owns a lifecycle lock that outlives every publication operation for
+    this batch and must pass the same lock to any future cancellation protocol.
+    Hold it only for this publication call. The private _fsync and
+    _publication_hook parameters are deterministic test seams, not production
+    caller options. The destination is checked immediately before rename. A narrow external-process
     race remains between that check and os.rename; the supported runner is
     single-process and coordinates its lifecycle with this in-process lock.
     """
@@ -123,20 +131,31 @@ def publish_batch(
         _publication_hook("before_manifest_write")
         # This hook is deliberately inside the manifest-writing interval: it
         # lets tests hold the publisher while the manifest has not yet committed.
-        written = write_completion_manifest(
-            staging,
-            batch_id=batch_id,
-            engine_identity=engine_identity,
-            batch_name=final.name,
-            _publication_hook=_publication_hook,
-        )
+        marker = staging / MANIFEST_NAME
+        if marker.exists():
+            written = read_completion_manifest(
+                staging, expected_engine_identity=engine_identity,
+                expected_batch_name=final.name,
+            )
+        else:
+            written = write_completion_manifest(
+                staging,
+                batch_id=batch_id,
+                engine_identity=engine_identity,
+                batch_name=final.name,
+                _publication_hook=_publication_hook,
+                _fsync=_fsync,
+                _defer_commit=True,
+            )
         if final.exists():
             raise FileExistsError(f"Batch destination already exists: {final}")
+        if not marker.exists():
+            commit_completion_manifest(staging)
         # Exactly one rename is the publication commit point. Do not replace it
         # with mkdir-claim plus moving individual files.
         os.rename(staging, final)
         _publication_hook("after_rename_before_published")
-        _sync_parent(final.parent)
+        _sync_parent(final.parent, _fsync)
         outcome = PublishOutcome(
             state="PUBLISHED",
             staging_dir=staging,

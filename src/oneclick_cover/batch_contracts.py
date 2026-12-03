@@ -22,7 +22,7 @@ from oneclick_cover import canonicalization
 
 MANIFEST_NAME = "_COMPLETE.json"
 STAGING_PREFIX = ".staging-"
-MANIFEST_VERSION = 1
+MANIFEST_VERSION = 2
 MANIFEST_CANONICALIZATION = "RFC8785"
 _HEX_SHA256 = re.compile(r"^[0-9a-f]{64}$")
 
@@ -89,7 +89,7 @@ def _sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def _fsync_directory(directory: Path) -> None:
+def _fsync_directory(directory: Path, _fsync=os.fsync) -> None:
     """Sync directory metadata where supported.
 
     Windows does not provide a supported directory-handle FlushFileBuffers
@@ -100,7 +100,7 @@ def _fsync_directory(directory: Path) -> None:
         return
     descriptor = os.open(directory, os.O_RDONLY)
     try:
-        os.fsync(descriptor)
+        _fsync(descriptor)
     finally:
         os.close(descriptor)
 
@@ -112,6 +112,8 @@ def write_completion_manifest(
     engine_identity: str,
     batch_name: str | None = None,
     _publication_hook=None,
+    _fsync=os.fsync,
+    _defer_commit: bool = False,
 ) -> BatchManifest:
     """Durably publish the manifest last; caller owns lifecycle synchronization."""
     root = Path(directory)
@@ -126,6 +128,7 @@ def write_completion_manifest(
         (path.name, _sha256(path))
         for path in root.iterdir()
         if path.is_file() and path.name != MANIFEST_NAME
+        and not path.name.startswith(".complete-")
     )
     if not entries:
         raise ValueError("A completed batch must contain at least one output file.")
@@ -151,20 +154,39 @@ def write_completion_manifest(
                 _publication_hook("during_manifest_write")
             stream.write(encoded)
             stream.flush()
-            os.fsync(stream.fileno())
-        os.replace(temporary, root / MANIFEST_NAME)
-        _fsync_directory(root)
+            _fsync(stream.fileno())
+        if _defer_commit:
+            os.replace(temporary, root / ".complete-pending.tmp")
+        else:
+            os.replace(temporary, root / MANIFEST_NAME)
+            _fsync_directory(root, _fsync)
     except BaseException:
         temporary.unlink(missing_ok=True)
         raise
     return BatchManifest(batch_id, engine_identity, tuple(entries))
 
 
+def commit_completion_manifest(directory: Path) -> None:
+    """Promote a prepared manifest after the final destination check."""
+    root = Path(directory)
+    pending = root / ".complete-pending.tmp"
+    marker = root / MANIFEST_NAME
+    if marker.exists():
+        raise FileExistsError(f"Completion manifest already exists: {marker}")
+    if not pending.is_file():
+        raise FileNotFoundError(f"Prepared completion manifest is missing: {pending}")
+    os.replace(pending, marker)
+
+
 def read_completion_manifest(
     directory: Path, *, expected_engine_identity: str,
     expected_batch_name: str | None = None,
 ) -> BatchManifest:
-    """Load and validate a JCS-authenticated manifest or raise a typed error."""
+    """Validate JCS manifests: v1 is post-PR #59; pre-JCS json.dumps manifests are corrupt.
+
+    Version 1 omits batch_name; version 2 binds the manifest to its directory.
+    Both versions authenticate the original payload with RFC 8785 canonicalization.
+    """
     root = Path(directory)
     marker = root / MANIFEST_NAME
     try:
@@ -188,7 +210,8 @@ def read_completion_manifest(
     if hashlib.sha256(canonical_payload).hexdigest() != self_digest:
         raise SelfHashMismatch("Completion manifest self_sha256 does not match.")
 
-    if payload.get("version") != MANIFEST_VERSION:
+    version = payload.get("version")
+    if version not in {1, 2}:
         raise ManifestParseError("Unsupported completion manifest version.")
     batch_id = payload.get("batch_id")
     engine_identity = payload.get("engine_identity")
@@ -196,8 +219,11 @@ def read_completion_manifest(
     files = payload.get("files")
     if not isinstance(batch_id, str) or not batch_id:
         raise ManifestParseError("Completion manifest batch_id is invalid.")
-    if not isinstance(batch_name, str) or batch_name != root.name:
+    required_batch_name = expected_batch_name if expected_batch_name is not None else root.name
+    if version == 2 and (not isinstance(batch_name, str) or batch_name != required_batch_name):
         raise BatchNameMismatch("Completion manifest batch_name does not match its containing directory.")
+    if version == 1 and batch_name is not None:
+        raise ManifestParseError("Version 1 completion manifests must not contain batch_name.")
     if engine_identity != expected_engine_identity:
         raise EngineIdentityMismatch("Completion manifest engine identity does not match.")
     if not isinstance(files, list):

@@ -466,6 +466,65 @@ def test_v1_jcs_manifest_is_valid_and_protects_staging_from_sweeper(tmp_path):
     assert staging.exists()
 
 
+def test_publish_batch_retries_after_destination_appears_during_manifest_preparation(tmp_path, monkeypatch):
+    import oneclick_cover.batch_publication as publication
+
+    staging, final, manifest = _publish_inputs(tmp_path, batch_id="retry-after-collision")
+
+    def introduce_collision(point):
+        if point == "before_manifest_write":
+            final.mkdir()
+
+    monkeypatch.setattr(publication, "_publication_hook", introduce_collision)
+    with pytest.raises(FileExistsError, match="destination already exists"):
+        publish_batch(staging, final, manifest, threading.Lock())
+
+    assert (staging / ".complete-pending.tmp").is_file()
+    final.rmdir()
+    monkeypatch.setattr(publication, "_publication_hook", lambda _point: None)
+
+    result = publish_batch(staging, final, manifest, threading.Lock())
+    assert result.state == "PUBLISHED"
+    assert (final / MANIFEST_NAME).is_file()
+    assert not (final / ".complete-pending.tmp").exists()
+    assert read_completion_manifest(final, expected_engine_identity="rvc@pinned-sha")
+
+
+def test_v1_jcs_manifest_is_valid_and_protects_staging_from_sweeper(tmp_path):
+    staging = tmp_path / ".staging-v1-jcs"
+    staging.mkdir()
+    audio = b"legacy JCS-era output"
+    (staging / "track.wav").write_bytes(audio)
+    payload = {
+        "version": 1,
+        "canonicalization": "RFC8785",
+        "batch_id": "v1-jcs",
+        "engine_identity": "rvc@pinned-sha",
+        "files": [{
+            "name": "track.wav",
+            "sha256": hashlib.sha256(audio).hexdigest(),
+        }],
+    }
+    payload["self_sha256"] = hashlib.sha256(
+        canonicalization.canonicalize(payload)
+    ).hexdigest()
+    (staging / MANIFEST_NAME).write_bytes(
+        canonicalization.canonicalize(payload) + bytes([10])
+    )
+    assert read_completion_manifest(
+        staging, expected_engine_identity="rvc@pinned-sha"
+    ).batch_id == "v1-jcs"
+
+    mark_cleanup_pending(staging)
+    old = datetime.now(timezone.utc) - timedelta(hours=25)
+    os.utime(staging, (old.timestamp(), old.timestamp()))
+    removed = sweep_stale_staging(
+        tmp_path, older_than=datetime.now(timezone.utc) - timedelta(hours=24)
+    )
+    assert removed == ()
+    assert staging.exists()
+
+
 def test_publication_durability_precedes_published_transition(tmp_path, monkeypatch):
     import oneclick_cover.batch_publication as publication
 
