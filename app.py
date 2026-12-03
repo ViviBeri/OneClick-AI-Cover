@@ -12,6 +12,7 @@ from oneclick_cover.conversion import convert_voice
 from oneclick_cover.pipeline import run_cover_pipeline
 from oneclick_cover.training import launch_training_ui
 from oneclick_cover.dataset import prepare_recordings
+from oneclick_cover.dataset_quality import format_dataset_quality_report
 from oneclick_cover.settings import ROOT
 from oneclick_cover.system_check import collect_system_info, format_system_report
 from oneclick_cover.api_server import LocalApiServer
@@ -116,8 +117,14 @@ def prepare_training_dataset(uploaded_files, dataset_name, progress=gr.Progress(
     try:
         progress(0.1, desc="Checking recordings")
         folder, count = prepare_recordings(uploaded_files or [], dataset_name, ROOT / "datasets")
-        progress(1.0, desc="Recordings prepared")
-        return str(folder), f"Prepared {count} recording(s). In the RVC training UI, use this folder path as the dataset/training folder. Review the upstream RVC preprocessing instructions before starting training."
+        quality_report = format_dataset_quality_report(folder)
+        progress(1.0, desc="Recordings prepared and inspected")
+        status = (
+            f"Prepared {count} recording(s). Use this folder path in the upstream RVC training UI.\n\n"
+            f"{quality_report}\n\n"
+            "Listen to every recording before training. The report cannot verify speaker identity, voice activity, consent, or model quality."
+        )
+        return str(folder), status
     except Exception as exc:
         logging.exception("Dataset preparation failed")
         raise gr.Error(str(exc)) from exc
@@ -433,16 +440,18 @@ with gr.Blocks(title="OneClick AI Cover — Studio", elem_id="oneclick-studio") 
             gr.Markdown("""## Prepare your own voice recordings
 Upload recordings of your own voice, or recordings you have explicit permission to use. The app converts each file to mono WAV and stores it in a local dataset folder. Recordings are not uploaded to a cloud service by this step.
 
-- Use clean recordings with one speaker.
-- Avoid background music, reverb, clipping, and other speakers.
-- This step prepares files only; it does not start training automatically.
-- The installer includes a managed FFmpeg package for conversion.
+- Record only your own voice or a voice you have explicit permission to train; keep the original recordings private.
+- Aim for at least 10 minutes of clean, varied singing as a starting point; more data does not guarantee a good model.
+- Avoid backing music, reverb, clipping, noise, and other speakers. Listen to the prepared WAV files.
+- The quality report measures duration, loudness, clipping, sample rate, and channels. It cannot prove voice activity or speaker consistency.
+- This step prepares and inspects files only; training remains in the upstream RVC interface.
+- The installer includes a managed FFmpeg package for conversion. See the [personal voice training guide](https://github.com/ViviBeri/OneClick-AI-Cover/blob/main/docs/VOICE_TRAINING_QUICKSTART.md).
 """)
             dataset_name=gr.Textbox(label="Dataset folder name",value="MyVoice")
             recording_files=gr.File(label="Recordings (select multiple)",file_count="multiple",file_types=[".wav",".mp3",".flac",".m4a",".ogg",".aac"],type="filepath")
             prepare_button=gr.Button("Prepare recordings",variant="primary")
             dataset_path=gr.Textbox(label="Prepared dataset path (copy into RVC training UI)",interactive=False)
-            dataset_status=gr.Textbox(label="Preparation status",interactive=False)
+            dataset_status=gr.Textbox(label="Preparation and quality report",lines=14,interactive=False)
             prepare_button.click(fn=prepare_training_dataset,inputs=[recording_files,dataset_name],outputs=[dataset_path,dataset_status])
         with gr.Tab("System Check"):
             system_report=gr.Markdown(run_system_check())
@@ -452,10 +461,10 @@ Upload recordings of your own voice, or recordings you have explicit permission 
 
 This opens the upstream RVC training interface locally. It is an advanced workflow, not yet a one-click trainer.
 
-1. Prepare clean recordings in the previous tab.
+1. Prepare and inspect your recordings in the previous tab; review its quality report and listen to the files.
 2. Click **Open RVC Training UI** and follow the dataset, preprocessing, feature extraction, training, and index steps.
-3. In the RVC interface, use the dataset path returned by the preparation tab.
-4. Export the inference-ready model, then import it in the next tab.
+3. In the RVC interface, use the dataset path returned by the preparation tab. Follow the [personal voice training guide](https://github.com/ViviBeri/OneClick-AI-Cover/blob/main/docs/VOICE_TRAINING_QUICKSTART.md).
+4. Export the inference-ready model, inspect it, then import it in the next tab.
 
 **Hardware warning:** Training is much more demanding than inference. A low-end CPU-only PC may take many hours or days and can run out of memory. An NVIDIA GPU is strongly recommended. Train only on voices you have permission to use.
 """)
