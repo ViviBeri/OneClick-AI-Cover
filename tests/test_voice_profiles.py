@@ -202,5 +202,6 @@ def test_confirmed_profile_is_eligible():
 
 def test_revoked_consent_blocks_eligibility():
     profile = make_profile(consent_status="revoked")
+    profile["status"] = "broken"
     with pytest.raises(VoiceProfileNotEligibleError, match="consent is not confirmed"):
         assert_profile_eligible(profile)
