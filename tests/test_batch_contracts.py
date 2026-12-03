@@ -361,9 +361,10 @@ def _assert_cancel_waits_at_hook(monkeypatch, tmp_path, hook_point):
             entered.set()
             assert release.wait(timeout=5)
 
-    monkeypatch.setattr(publication, "_publication_hook", hook)
     publisher = threading.Thread(
-        target=lambda: publish_batch(staging, final, manifest, lifecycle_lock),
+        target=lambda: publish_batch(
+            staging, final, manifest, lifecycle_lock, _publication_hook=hook
+        ),
         daemon=True,
     )
     publisher.start()
@@ -415,16 +416,19 @@ def test_publish_batch_retries_after_destination_appears_during_manifest_prepara
         if point == "before_manifest_write":
             final.mkdir()
 
-    monkeypatch.setattr(publication, "_publication_hook", introduce_collision)
     with pytest.raises(FileExistsError, match="destination already exists"):
-        publish_batch(staging, final, manifest, threading.Lock())
+        publish_batch(
+            staging, final, manifest, threading.Lock(),
+            _publication_hook=introduce_collision,
+        )
 
     pending = staging / ".complete-pending.tmp"
     assert pending.is_file()
     final.rmdir()
-    monkeypatch.setattr(publication, "_publication_hook", lambda _point: None)
-
-    result = publish_batch(staging, final, manifest, threading.Lock())
+    result = publish_batch(
+        staging, final, manifest, threading.Lock(),
+        _publication_hook=lambda _point: None,
+    )
     assert result.state == "PUBLISHED"
     assert (final / MANIFEST_NAME).is_file()
     assert not (final / ".complete-pending.tmp").exists()

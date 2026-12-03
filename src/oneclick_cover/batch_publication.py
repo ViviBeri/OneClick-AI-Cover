@@ -98,6 +98,7 @@ def publish_batch(
     lifecycle_lock: threading.Lock,
     *,
     _fsync=os.fsync,
+    _publication_hook=_publication_hook,
 ) -> PublishOutcome:
     """Validate, manifest, atomically rename, sync, then mark PUBLISHED.
 
