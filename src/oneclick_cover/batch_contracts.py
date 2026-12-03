@@ -161,7 +161,8 @@ def write_completion_manifest(
 
 
 def read_completion_manifest(
-    directory: Path, *, expected_engine_identity: str
+    directory: Path, *, expected_engine_identity: str,
+    expected_batch_name: str | None = None,
 ) -> BatchManifest:
     """Load and validate a JCS-authenticated manifest or raise a typed error."""
     root = Path(directory)

@@ -406,24 +406,101 @@ def test_publication_lock_blocks_cancel_probe_after_rename_before_published(monk
 
 
 
+def test_publish_batch_retries_after_destination_appears_during_manifest_preparation(tmp_path, monkeypatch):
+    import oneclick_cover.batch_publication as publication
+
+    staging, final, manifest = _publish_inputs(tmp_path, batch_id="retry-after-collision")
+
+    def introduce_collision(point):
+        if point == "before_manifest_write":
+            final.mkdir()
+
+    monkeypatch.setattr(publication, "_publication_hook", introduce_collision)
+    with pytest.raises(FileExistsError, match="destination already exists"):
+        publish_batch(staging, final, manifest, threading.Lock())
+
+    pending = staging / ".complete-pending.tmp"
+    assert pending.is_file()
+    final.rmdir()
+    monkeypatch.setattr(publication, "_publication_hook", lambda _point: None)
+
+    result = publish_batch(staging, final, manifest, threading.Lock())
+    assert result.state == "PUBLISHED"
+    assert (final / MANIFEST_NAME).is_file()
+    assert not (final / ".complete-pending.tmp").exists()
+    assert read_completion_manifest(final, expected_engine_identity="rvc@pinned-sha")
+
+
+def test_v1_jcs_manifest_is_valid_and_protects_staging_from_sweeper(tmp_path):
+    staging = tmp_path / ".staging-v1-jcs"
+    staging.mkdir()
+    audio = b"legacy JCS-era output"
+    (staging / "track.wav").write_bytes(audio)
+    payload = {
+        "version": 1,
+        "canonicalization": "RFC8785",
+        "batch_id": "v1-jcs",
+        "engine_identity": "rvc@pinned-sha",
+        "files": [{
+            "name": "track.wav",
+            "sha256": hashlib.sha256(audio).hexdigest(),
+        }],
+    }
+    payload["self_sha256"] = hashlib.sha256(
+        canonicalization.canonicalize(payload)
+    ).hexdigest()
+    (staging / MANIFEST_NAME).write_bytes(
+        canonicalization.canonicalize(payload) + bytes([10])
+    )
+    assert read_completion_manifest(
+        staging, expected_engine_identity="rvc@pinned-sha"
+    ).batch_id == "v1-jcs"
+
+    mark_cleanup_pending(staging)
+    old = datetime.now(timezone.utc) - timedelta(hours=25)
+    os.utime(staging, (old.timestamp(), old.timestamp()))
+    removed = sweep_stale_staging(
+        tmp_path, older_than=datetime.now(timezone.utc) - timedelta(hours=24)
+    )
+    assert removed == ()
+    assert staging.exists()
+
+
 def test_publication_durability_precedes_published_transition(tmp_path, monkeypatch):
     import oneclick_cover.batch_publication as publication
 
     staging, final, manifest = _publish_inputs(tmp_path, batch_id="ordered")
     events = []
-    real_sync = publication._sync_parent
+    real_rename = publication.os.rename
+    fsync_count = 0
 
-    def record_sync(parent):
-        events.append("durability")
-        real_sync(parent)
+    def record_fsync(descriptor):
+        nonlocal fsync_count
+        fsync_count += 1
+        events.append("fsync_manifest" if fsync_count == 1 else "fsync_parent")
 
-    monkeypatch.setattr(publication, "_sync_parent", record_sync)
-    result = publish_batch(staging, final, manifest, threading.Lock())
+    def record_rename(source, destination):
+        events.append("rename_staging_to_final")
+        return real_rename(source, destination)
+
+    monkeypatch.setattr(publication.os, "rename", record_rename)
+    result = publish_batch(
+        staging, final, manifest, threading.Lock(), _fsync=record_fsync
+    )
     events.append(result.state)
 
-    # The state transition follows the final durability step on every platform.
-    # Windows intentionally has no directory-fsync call; POSIX performs it.
-    assert events == ["durability", "PUBLISHED"]
+    expected = ["fsync_manifest", "rename_staging_to_final"]
     if os.name != "nt":
-        assert events.count("durability") == 1
+        expected.append("fsync_parent")
+    expected.append("PUBLISHED")
+    assert events == expected
     assert read_completion_manifest(final, expected_engine_identity="rvc@pinned-sha")
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX parent-directory fsync is unsupported on Windows")
+def test_parent_directory_sync_invokes_injected_fsync(tmp_path):
+    import oneclick_cover.batch_publication as publication
+
+    calls = []
+    publication._sync_parent(tmp_path, lambda descriptor: calls.append(descriptor))
+    assert len(calls) == 1
