@@ -51,7 +51,7 @@ def test_dataset_report_warns_when_total_duration_is_too_short(tmp_path: Path):
     assert "aim for at least 10 minutes" in report
 
 
-def test_dataset_report_accepts_five_minutes_of_clean_audio(tmp_path: Path):
+def test_dataset_report_flags_sample_rate_mismatch_at_five_minutes(tmp_path: Path):
     # Low sample rate keeps this fixture small; the report must flag that mismatch.
     sf.write(tmp_path / "recording_001.wav", np.full(300 * 1000, 0.1), 1000)
 
