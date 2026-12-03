@@ -177,7 +177,7 @@ def test_engine_identity_must_bind_config_hash():
 def test_unverified_legacy_profile_is_valid_but_not_eligible():
     profile = make_profile(consent_status="unverified")
     assert validate_voice_profile(profile)["status"] == "unverified"
-    with pytest.raises(VoiceProfileNotEligibleError, match="status is not ready"):
+    with pytest.raises(VoiceProfileNotEligibleError, match="consent is not confirmed"):
         assert_profile_eligible(profile)
 
 
