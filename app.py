@@ -119,13 +119,15 @@ def prepare_training_dataset(uploaded_files, dataset_name, progress=gr.Progress(
         folder, count = prepare_recordings(uploaded_files or [], dataset_name, ROOT / "datasets")
         try:
             quality_report = format_dataset_quality_report(folder)
+            progress_description = "Recordings prepared; quality report complete"
         except Exception as report_exc:
             logging.exception("Dataset quality report failed")
             quality_report = (
                 "Dataset quality: REVIEW REQUIRED\n"
                 f"WARNING: Could not analyse prepared recordings: {report_exc}"
             )
-        progress(1.0, desc="Recordings prepared; quality report complete")
+            progress_description = "Recordings prepared; quality report unavailable"
+        progress(1.0, desc=progress_description)
         status = (
             f"Prepared {count} recording(s). Use this folder path in the upstream RVC training UI.\n\n"
             f"{quality_report}\n\n"
