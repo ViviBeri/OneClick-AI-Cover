@@ -120,6 +120,18 @@ def prepare_training_dataset(uploaded_files, dataset_name, rights_confirmed, pro
     try:
         progress(0.1, desc="Checking recordings")
         folder, count = prepare_recordings(uploaded_files or [], dataset_name, ROOT / "datasets")
+        warnings = []
+        manifest_destination = folder / "training_manifest.json"
+        try:
+            manifest_destination.unlink(missing_ok=True)
+            manifest_invalidated = True
+        except OSError as invalidate_exc:
+            logging.exception("Previous training manifest could not be invalidated")
+            manifest_invalidated = False
+            warnings.append(
+                f"Previous training manifest may be stale: {invalidate_exc}"
+            )
+
         report_ok = True
         try:
             quality_report = format_dataset_quality_report(folder)
@@ -130,16 +142,16 @@ def prepare_training_dataset(uploaded_files, dataset_name, rights_confirmed, pro
                 "Dataset quality: REVIEW REQUIRED\\n"
                 f"WARNING: Could not analyse prepared recordings: {report_exc}"
             )
-        warnings = []
         manifest_message = "Private manifest: not created"
-        try:
-            manifest_path = create_training_manifest(
-                folder, ROOT / "datasets", rights_confirmed=True
-            )
-            manifest_message = f"Private manifest: {manifest_path.name}"
-        except Exception as manifest_exc:
-            logging.exception("Training manifest creation failed")
-            warnings.append(f"Training manifest unavailable: {manifest_exc}")
+        if manifest_invalidated:
+            try:
+                manifest_path = create_training_manifest(
+                    folder, ROOT / "datasets", rights_confirmed=True
+                )
+                manifest_message = f"Private manifest: {manifest_path.name}"
+            except Exception as manifest_exc:
+                logging.exception("Training manifest creation failed")
+                warnings.append(f"Training manifest unavailable: {manifest_exc}")
 
         progress_description = (
             "Recordings inspected; quality report and manifest written"
