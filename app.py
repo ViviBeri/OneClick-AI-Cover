@@ -123,14 +123,12 @@ def prepare_training_dataset(uploaded_files, dataset_name, rights_confirmed, pro
         warnings = []
         try:
             quality_report = format_dataset_quality_report(folder)
-            quality_report_status = "complete"
         except Exception as report_exc:
             logging.exception("Dataset quality report failed")
             quality_report = (
                 "Dataset quality: REVIEW REQUIRED\\n"
                 f"WARNING: Could not analyse prepared recordings: {report_exc}"
             )
-            quality_report_status = "unavailable"
             warnings.append("Quality report unavailable; inspect the recordings manually.")
 
         manifest_message = "Private manifest: not created"
@@ -139,10 +137,8 @@ def prepare_training_dataset(uploaded_files, dataset_name, rights_confirmed, pro
                 folder, ROOT / "datasets", rights_confirmed=True
             )
             manifest_message = f"Private manifest: {manifest_path.name}"
-            manifest_status = "complete"
         except Exception as manifest_exc:
             logging.exception("Training manifest creation failed")
-            manifest_status = "unavailable"
             warnings.append(f"Training manifest unavailable: {manifest_exc}")
 
         progress_description = (
