@@ -120,16 +120,16 @@ def prepare_training_dataset(uploaded_files, dataset_name, rights_confirmed, pro
     try:
         progress(0.1, desc="Checking recordings")
         folder, count = prepare_recordings(uploaded_files or [], dataset_name, ROOT / "datasets")
+        report_ok = True
         try:
             quality_report = format_dataset_quality_report(folder)
-            progress_description = "Recordings prepared; quality report complete"
         except Exception as report_exc:
+            report_ok = False
             logging.exception("Dataset quality report failed")
             quality_report = (
-                "Dataset quality: REVIEW REQUIRED\n"
+                "Dataset quality: REVIEW REQUIRED\\n"
                 f"WARNING: Could not analyse prepared recordings: {report_exc}"
             )
-            progress_description = "Recordings prepared; quality report unavailable"
         warnings = []
         manifest_message = "Private manifest: not created"
         try:
@@ -143,7 +143,7 @@ def prepare_training_dataset(uploaded_files, dataset_name, rights_confirmed, pro
 
         progress_description = (
             "Recordings inspected; quality report and manifest written"
-            if not warnings and "unavailable" not in quality_report.lower()
+            if not warnings and report_ok
             else "Recordings prepared; review warnings"
         )
         progress(1.0, desc=progress_description)
