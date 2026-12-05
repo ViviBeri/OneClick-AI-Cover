@@ -34,9 +34,9 @@ def create_training_manifest(
     if folder.parent != root or not folder.is_dir():
         raise ValueError("Dataset folder must be an existing direct child of the managed dataset folder.")
 
-    recordings = sorted(folder.glob("*.wav"), key=lambda item: item.name.casefold())
+    recordings = sorted(folder.glob("recording_*.wav"), key=lambda item: item.name.casefold())
     if not recordings:
-        raise ValueError("The dataset contains no WAV recordings.")
+        raise ValueError("The dataset contains no prepared recording_*.wav files.")
 
     entries = []
     for path in recordings:
