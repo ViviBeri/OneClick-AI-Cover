@@ -120,16 +120,46 @@ def prepare_training_dataset(uploaded_files, dataset_name, rights_confirmed, pro
     try:
         progress(0.1, desc="Checking recordings")
         folder, count = prepare_recordings(uploaded_files or [], dataset_name, ROOT / "datasets")
-        quality_report = format_dataset_quality_report(folder)
-        manifest_path = create_training_manifest(folder, ROOT / "datasets", rights_confirmed=True)
-        progress(1.0, desc="Recordings inspected and manifest written")
+        warnings = []
+        try:
+            quality_report = format_dataset_quality_report(folder)
+            quality_report_status = "complete"
+        except Exception as report_exc:
+            logging.exception("Dataset quality report failed")
+            quality_report = (
+                "Dataset quality: REVIEW REQUIRED\\n"
+                f"WARNING: Could not analyse prepared recordings: {report_exc}"
+            )
+            quality_report_status = "unavailable"
+            warnings.append("Quality report unavailable; inspect the recordings manually.")
+
+        manifest_message = "Private manifest: not created"
+        try:
+            manifest_path = create_training_manifest(
+                folder, ROOT / "datasets", rights_confirmed=True
+            )
+            manifest_message = f"Private manifest: {manifest_path.name}"
+            manifest_status = "complete"
+        except Exception as manifest_exc:
+            logging.exception("Training manifest creation failed")
+            manifest_status = "unavailable"
+            warnings.append(f"Training manifest unavailable: {manifest_exc}")
+
+        progress_description = (
+            "Recordings inspected; quality report and manifest written"
+            if not warnings
+            else "Recordings prepared; review warnings"
+        )
+        progress(1.0, desc=progress_description)
         status = (
-            f"Prepared {count} recording(s). Use this folder path in the upstream RVC training UI.\n"
-            f"Private manifest: {manifest_path.name}\n\n"
-            f"{quality_report}\n\n"
-            "The manifest records each WAV file's SHA-256 and audio metadata; it does not contain audio. "
+            f"Prepared {count} recording(s). Use this folder path in the upstream RVC training UI.\\n"
+            f"{manifest_message}\\n\\n"
+            f"{quality_report}\\n\\n"
+            "The manifest records each prepared WAV file's SHA-256 and audio metadata; it does not contain audio. "
             "Listen to every recording before training. The report cannot verify speaker identity, voice activity, consent, or model quality."
         )
+        if warnings:
+            status += "\\n\\nReview required:\\n- " + "\\n- ".join(warnings)
         return str(folder), status
     except Exception as exc:
         logging.exception("Dataset preparation failed")
