@@ -13,10 +13,43 @@
   <img src="https://img.shields.io/badge/license-MIT-22c55e" alt="MIT License"/>
 </p>
 
-> **Project status: integration build.** The current `main` branch passes its Linux test suite and Windows smoke checks on Python 3.11 and 3.12. Real Demucs inference, pinned RVC asset verification, headless Gradio startup, and browser callback checks are included in Windows CI. A clean-machine installation and a complete real RVC conversion with an authorized checkpoint are still pending. The 3D-style banner is decorative project artwork; the application itself is a local Gradio interface.
+> **Project status: active integration build (2026-12-03).** The current PR #61 branch passes the full automated suite on Python 3.11 and 3.12 (221 tests per version), 23 named batch-contract tests per version, and Windows checks on Python 3.11 and 3.12. PR #61 is still open, so these results are branch evidence, not a claim that the changes are already on `main`. A clean-machine installation and a complete real RVC conversion with an authorized checkpoint remain unverified. The 3D-style banner is decorative project artwork; the application itself is a local Gradio interface.
 
 ---
 
+## Project progress snapshot
+
+**Estimated roadmap completion: 29% (10 of 34 tracked checklist items).**
+
+This is a transparent, unweighted checklist ratio—not a claim that the product is 29% release-ready. The foundation is substantial, but the defining performance-preservation work, browser workflow, and real end-to-end acceptance are not complete. The transactional publication boundary is implemented on PR #61 with green CI, but is not counted as complete until that PR is reviewed and merged.
+
+| Workstream | Completed | Tracked | Status |
+|---|---:|---:|---|
+| Foundation and current integration | 10 | 14 | Core local app, model safety controls, job history and CI are in place; browser workflow and real-world verification remain |
+| M1 — Performance Contract & Analyser | 0 | 9 | Not started against the documented M1 exit gate |
+| M2 — Backend Integration & Preservation Validation | 0 | 6 | Blocked on M1 contracts, baseline and calibration evidence |
+| Studio, companion access and release | 0 | 5 | Product UI, Android pairing and release packaging remain |
+| **Total** | **10** | **34** | **29% checklist completion** |
+
+### Current delivery status
+
+- **PR #61 — transactional batch publication:** implementation and regression tests are committed; Python 3.11/3.12 and Windows CI are green. Awaiting review/merge. It does not implement cancellation runtime, per-track progress, or multi-song UI.
+- **PR #55 / Issue #54 — browser broker:** still draft. Broker primitives exist on that branch, but Gradio's Windows Python 3.11 browser smoke test still fails with the UI stuck on `Loading...`. Browser upload and UI wiring are not complete.
+- **Issue #60 — canonicalizer identity:** application configuration-hash integration remains pending.
+- **Manual acceptance:** clean Windows installation (Issue #1) and a real authorized end-to-end RVC conversion (Issue #3) remain open. Managed FFmpeg MP3 verification (Issue #2) is closed.
+- **Release gate:** no verified clean-machine install, no recorded real RVC conversion evidence, and no versioned release installer/checksum yet.
+
+### Next execution order
+
+1. Review and merge PR #61 after maintainer approval.
+2. Resolve PR #55's Windows Gradio/browser startup failure; then connect safe browser upload, job submission, polling, cancellation, and result download.
+3. Complete Issue #60 when the profile/configuration persistence work is implemented.
+4. Close the manual Windows installation and real end-to-end conversion evidence issues.
+5. Deliver M1 contracts, analyser, fixed evaluation set, identity baseline and repeatability report.
+6. Proceed to M2 backend integration and preservation validation; then complete Android/PWA, remote-training, performance and release work.
+
+---
+ 
 ## Zero-budget commitment
 
 **The core application is intended to remain free to use.** The default workflow runs on your own Windows PC and does not require a subscription, paid API key, hosted inference service, or cloud GPU.
@@ -102,17 +135,17 @@ The main interface is in `app.py`. Application modules live in `src/oneclick_cov
 
 | Area | Current status | Evidence / next step |
 |---|---|---|
-| Source checks and automated regression tests | **Passed on current main** | [Tests run #42655809246](https://github.com/ViviBeri/OneClick-AI-Cover/actions/runs/42655809246) — Python 3.11 and 3.12. |
-| Windows dependency/import and startup checks | **Passed on current main** | [Windows Checks run #42655809194](https://github.com/ViviBeri/OneClick-AI-Cover/actions/runs/42655809194) — Python 3.11 and 3.12. |
+| Source checks and automated regression tests | **Passed on PR #61 head** | [Tests run #47028045005](https://github.com/ViviBeri/OneClick-AI-Cover/actions/runs/47028045005) — Python 3.11 and 3.12; 221 tests passed per version. The run also records 23 named batch-contract tests per version. |
+| Windows dependency/import and startup checks | **Passed on PR #61 head** | [Windows Checks run #47028044995](https://github.com/ViviBeri/OneClick-AI-Cover/actions/runs/47028044995) — Python 3.11 and 3.12. |
 | Pinned HuBERT/RMVPE downloads and checksum verification | **Passed on Windows CI (Python 3.11)** | All four assets passed size and SHA-256 verification in [Windows Checks run #42493399061](https://github.com/ViviBeri/OneClick-AI-Cover/actions/runs/42493399061); the current Windows workflow runs this download once to avoid duplicate downloads. |
 | Static model preflight, quarantine, and trust-acknowledgement regression tests | **Passed on current main** | Included in [Tests run #42655809246](https://github.com/ViviBeri/OneClick-AI-Cover/actions/runs/42655809246). |
 | Clean Windows 10/11 x64 installation | **Pending manual verification** | [Issue #1](https://github.com/ViviBeri/OneClick-AI-Cover/issues/1) |
-| Managed FFmpeg MP3 import/export on Windows | **Pending manual verification** | [Issue #2](https://github.com/ViviBeri/OneClick-AI-Cover/issues/2) |
+| Managed FFmpeg MP3 import/export on Windows | **Verification issue closed** | [Issue #2](https://github.com/ViviBeri/OneClick-AI-Cover/issues/2) — closed as completed; retain the attached verification evidence as the acceptance record. |
 | Full authorized-audio conversion (Demucs → RVC → mix → export) | **Pending manual verification** | [Issue #3](https://github.com/ViviBeri/OneClick-AI-Cover/issues/3) |
 | Clean uninstall / app-managed file removal | **Pending** | [Verification plan](docs/verification.md#section-6-uninstall-verification) |
 | Signed release installer and official SHA-256 | **Not published** | No versioned release artifact is available yet |
 
-Automated tests cover sample-rate matching, mono-vocal mixing, stale or invalid RVC output rejection, mocked success/failure paths for Demucs/RVC/MP3 export, stale-file cleanup after FFmpeg failures, partial job-folder cleanup, model quarantine, static checkpoint preflight, checkpoint-trust guards, UI-independent pipeline execution, and local job-state transitions. The local authenticated HTTP API now starts and stops with the desktop app. Browser-to-API integration, upload handling, and UI polling/cancellation remain pending. Windows CI additionally runs real Demucs inference and a Gradio browser callback smoke test. **Mocked RVC pipeline tests do not prove real RVC inference, sound quality, or end-to-end conversion.** A green CI run is not a substitute for a clean-machine installation test.
+Automated tests cover sample-rate matching, mono-vocal mixing, stale or invalid RVC output rejection, mocked success/failure paths for Demucs/RVC/MP3 export, stale-file cleanup after FFmpeg failures, partial job-folder cleanup, model quarantine, static checkpoint preflight, checkpoint-trust guards, UI-independent pipeline execution, and local job-state transitions. The local authenticated HTTP API starts and stops with the desktop app. A same-origin broker implementation is under review in draft PR #55, but the Windows Python 3.11 Gradio browser smoke test still fails; browser upload and UI integration are not complete. Windows CI additionally runs real Demucs inference and a Gradio browser callback smoke test. **Mocked RVC pipeline tests do not prove real RVC inference, sound quality, or end-to-end conversion.** A green CI run is not a substitute for a clean-machine installation test.
 
 See the [verification plan](docs/verification.md) and [evidence template](verification-results/TEMPLATE.md). Do not mark a manual verification item complete until the acceptance criteria and evidence are recorded.
 
@@ -204,6 +237,8 @@ This remains an advanced, partly manual workflow. The [voice-training guide](doc
 ### M2 — Backend Integration & Preservation Validation
 
 **M2.2a — RVC batch inference foundation:** reuse one pinned RVC model load across an explicit batch of vocal tracks. This is a sub-milestone of M2, not a parallel R1 track. User-facing multi-song orchestration is gated on transactional publication (same-filesystem staging and a final completion manifest), no-overwrite behavior, stale-stage cleanup, per-track progress, process-tree cancellation, and real multi-song Windows listening review.
+
+**Current status:** PR #61 implements the transactional publication boundary, JCS manifest v2 with JCS-era v1 compatibility, retry-safe publication, lifecycle-lock contract, and regression/race/durability tests. Its Python 3.11/3.12 and Windows CI is green; it is awaiting review/merge. This closes only the publication-boundary foundation—not cancellation, per-track progress, full batch inference, or user-facing multi-song orchestration.
 
 - [ ] Evaluate short-reference conversion candidates against the M1 harness using the same fixed source set and metrics
 - [ ] Wire standard RVC inference through VoiceProfile(mode=trained|imported)
