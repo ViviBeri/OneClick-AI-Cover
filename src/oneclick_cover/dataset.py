@@ -79,6 +79,16 @@ def prepare_recordings(
                 raise RuntimeError(f"Could not convert {source.name}.\\n{detail}")
             count += 1
 
+        # Invalidate derived metadata immediately before the first destructive
+        # replacement step. If invalidation fails, preserve the existing dataset.
+        manifest = target / "training_manifest.json"
+        try:
+            manifest.unlink(missing_ok=True)
+        except OSError as exc:
+            raise RuntimeError(
+                "Could not invalidate the previous training manifest; existing recordings were not replaced."
+            ) from exc
+
         # Replace only files owned by this helper, and only after every input
         # converted successfully. Unrelated user files remain untouched.
         for previous_output in target.glob("recording_*.wav"):

@@ -73,7 +73,7 @@ See the [VoiceProfile and VocalPerformanceDescriptor contracts](docs/ENGINE_CONT
 - **Audio mixing:** converted vocals are sample-rate matched and mixed with the instrumental.
 - **Export:** WAV output, with optional MP3 export through FFmpeg.
 - **Voice utilities:** import an inference-ready `.pth` model, optionally import its matching RVC `.index` retrieval file, configure index strength, and prepare voice recordings as mono WAV files. Model import and generation are guarded by explicit checkpoint-trust confirmation.
-- **Experimental training access:** prepare personal recordings locally, receive a basic duration/loudness/clipping report, then launch the upstream RVC training interface. Training orchestration is not yet one-click. Follow the [personal voice training guide](docs/VOICE_TRAINING_QUICKSTART.md) and [voice input/performance-preservation specification](docs/VOICE_PERFORMANCE_PRESERVATION.md).
+- **Experimental training access:** prepare personal recordings locally, receive a basic duration/loudness/clipping report and a private WAV hash/metadata manifest, then launch the upstream RVC training interface. Training orchestration is not yet one-click. Follow the [personal voice training guide](docs/VOICE_TRAINING_QUICKSTART.md) and [voice input/performance-preservation specification](docs/VOICE_PERFORMANCE_PRESERVATION.md).
 
 ## Quick start (Windows)
 
