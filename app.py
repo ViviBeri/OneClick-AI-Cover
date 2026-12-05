@@ -139,7 +139,7 @@ def prepare_training_dataset(uploaded_files, dataset_name, rights_confirmed, pro
             report_ok = False
             logging.exception("Dataset quality report failed")
             quality_report = (
-                "Dataset quality: REVIEW REQUIRED\\n"
+                "Dataset quality: REVIEW REQUIRED\n"
                 f"WARNING: Could not analyse prepared recordings: {report_exc}"
             )
         manifest_message = "Private manifest: not created"
