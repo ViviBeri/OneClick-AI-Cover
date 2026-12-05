@@ -126,7 +126,7 @@ def prepare_training_dataset(uploaded_files, dataset_name, rights_confirmed, pro
         except Exception as report_exc:
             logging.exception("Dataset quality report failed")
             quality_report = (
-                "Dataset quality: REVIEW REQUIRED\\n"
+                "Dataset quality: REVIEW REQUIRED\n"
                 f"WARNING: Could not analyse prepared recordings: {report_exc}"
             )
             warnings.append("Quality report unavailable; inspect the recordings manually.")
@@ -148,14 +148,14 @@ def prepare_training_dataset(uploaded_files, dataset_name, rights_confirmed, pro
         )
         progress(1.0, desc=progress_description)
         status = (
-            f"Prepared {count} recording(s). Use this folder path in the upstream RVC training UI.\\n"
-            f"{manifest_message}\\n\\n"
-            f"{quality_report}\\n\\n"
+            f"Prepared {count} recording(s). Use this folder path in the upstream RVC training UI.\n"
+            f"{manifest_message}\n\n"
+            f"{quality_report}\n\n"
             "The manifest records each prepared WAV file's SHA-256 and audio metadata; it does not contain audio. "
             "Listen to every recording before training. The report cannot verify speaker identity, voice activity, consent, or model quality."
         )
         if warnings:
-            status += "\\n\\nReview required:\\n- " + "\\n- ".join(warnings)
+            status += "\n\nReview required:\n- " + "\n- ".join(warnings)
         return str(folder), status
     except Exception as exc:
         logging.exception("Dataset preparation failed")
