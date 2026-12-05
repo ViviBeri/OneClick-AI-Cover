@@ -13,6 +13,7 @@ from oneclick_cover.pipeline import run_cover_pipeline
 from oneclick_cover.training import launch_training_ui
 from oneclick_cover.dataset import prepare_recordings
 from oneclick_cover.dataset_quality import format_dataset_quality_report
+from oneclick_cover.training_manifest import create_training_manifest
 from oneclick_cover.settings import ROOT
 from oneclick_cover.system_check import collect_system_info, format_system_report
 from oneclick_cover.api_server import LocalApiServer
@@ -113,7 +114,9 @@ def refresh_job_history():
         return []
     return format_job_history(_active_job_store.list())
 
-def prepare_training_dataset(uploaded_files, dataset_name, progress=gr.Progress()):
+def prepare_training_dataset(uploaded_files, dataset_name, rights_confirmed, progress=gr.Progress()):
+    if not rights_confirmed:
+        raise gr.Error("Rights confirmation required. Prepare only recordings of your own voice or a voice you are explicitly authorized to train.")
     try:
         progress(0.1, desc="Checking recordings")
         folder, count = prepare_recordings(uploaded_files or [], dataset_name, ROOT / "datasets")
@@ -127,12 +130,32 @@ def prepare_training_dataset(uploaded_files, dataset_name, progress=gr.Progress(
                 f"WARNING: Could not analyse prepared recordings: {report_exc}"
             )
             progress_description = "Recordings prepared; quality report unavailable"
+        warnings = []
+        manifest_message = "Private manifest: not created"
+        try:
+            manifest_path = create_training_manifest(
+                folder, ROOT / "datasets", rights_confirmed=True
+            )
+            manifest_message = f"Private manifest: {manifest_path.name}"
+        except Exception as manifest_exc:
+            logging.exception("Training manifest creation failed")
+            warnings.append(f"Training manifest unavailable: {manifest_exc}")
+
+        progress_description = (
+            "Recordings inspected; quality report and manifest written"
+            if not warnings and "unavailable" not in quality_report.lower()
+            else "Recordings prepared; review warnings"
+        )
         progress(1.0, desc=progress_description)
         status = (
-            f"Prepared {count} recording(s). Use this folder path in the upstream RVC training UI.\n\n"
+            f"Prepared {count} recording(s). Use this folder path in the upstream RVC training UI.\n"
+            f"{manifest_message}\n\n"
             f"{quality_report}\n\n"
+            "The manifest records each prepared WAV file's SHA-256 and audio metadata; it does not contain audio. "
             "Listen to every recording before training. The report cannot verify speaker identity, voice activity, consent, or model quality."
         )
+        if warnings:
+            status += "\n\nReview required:\n- " + "\n- ".join(warnings)
         return str(folder), status
     except Exception as exc:
         logging.exception("Dataset preparation failed")
@@ -453,15 +476,18 @@ Upload recordings of your own voice, or recordings you have explicit permission 
 - Aim for at least 10 minutes of clean, varied singing as a starting point; more data does not guarantee a good model.
 - Avoid backing music, reverb, clipping, noise, and other speakers. Listen to the prepared WAV files.
 - The quality report measures duration, loudness, clipping, sample rate, and channels. It cannot prove voice activity or speaker consistency.
+- A local training_manifest.json records each prepared WAV file's SHA-256 and audio metadata; it contains no audio and stays in the dataset folder.
+- Confirm that you own or are explicitly authorized to train on every selected recording.
 - This step prepares and inspects files only; training remains in the upstream RVC interface.
 - The installer includes a managed FFmpeg package for conversion. See the [personal voice training guide](https://github.com/ViviBeri/OneClick-AI-Cover/blob/main/docs/VOICE_TRAINING_QUICKSTART.md).
 """)
             dataset_name=gr.Textbox(label="Dataset folder name",value="MyVoice")
             recording_files=gr.File(label="Recordings (select multiple)",file_count="multiple",file_types=[".wav",".mp3",".flac",".m4a",".ogg",".aac"],type="filepath")
+            dataset_rights=gr.Checkbox(label="I own or have explicit permission to train on every voice recording selected above.",value=False)
             prepare_button=gr.Button("Prepare recordings",variant="primary")
             dataset_path=gr.Textbox(label="Prepared dataset path (copy into RVC training UI)",interactive=False)
             dataset_status=gr.Textbox(label="Preparation and quality report",lines=14,interactive=False)
-            prepare_button.click(fn=prepare_training_dataset,inputs=[recording_files,dataset_name],outputs=[dataset_path,dataset_status])
+            prepare_button.click(fn=prepare_training_dataset,inputs=[recording_files,dataset_name,dataset_rights],outputs=[dataset_path,dataset_status])
         with gr.Tab("System Check"):
             system_report=gr.Markdown(run_system_check())
             gr.Button("Re-check").click(fn=run_system_check,inputs=[],outputs=[system_report])

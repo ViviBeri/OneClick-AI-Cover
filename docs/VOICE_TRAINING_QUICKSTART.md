@@ -16,11 +16,11 @@ This workflow is for a voice you own or have explicit permission to train. Keep 
 1. Open the local OneClick AI Cover application.
 2. Select **Prepare Voice Recordings** and upload your recordings.
 3. Use a simple dataset name such as `MyVoice`, then click **Prepare recordings**.
-4. The application converts inputs to mono 44.1 kHz WAV files in the local `datasets/<name>/` folder.
+4. Confirm that you own or have explicit permission to train on every selected voice recording. The application converts inputs to mono 44.1 kHz WAV files in the local `datasets/<name>/` folder and writes a private `training_manifest.json` inventory.
 5. Review the quality report. Replace clipped, very quiet, silent, unusually short, or incorrectly formatted recordings before training.
 6. Do not treat a green/basic report as proof that the recordings contain clean singing or one consistent speaker. Listen to them.
 
-The report measures duration, RMS level, peak level, clipping, sample rate, and channel count. It does not perform reliable voice-activity detection, identify speakers, validate rights, or predict training quality.
+The report measures duration, RMS level, peak level, clipping, sample rate, and channel count. The manifest records each prepared WAV filename, size, SHA-256, duration, sample rate, channel count, and subtype. It contains no audio bytes or original absolute paths and remains in the local dataset folder. It does not perform reliable voice-activity detection, identify speakers, validate rights, or predict training quality.
 
 ## Train using the upstream RVC interface
 
@@ -34,7 +34,7 @@ The report measures duration, RMS level, peak level, clipping, sample rate, and 
 
 ## Current limitations
 
-- Dataset preparation and basic signal-quality reporting are automated.
+- Dataset preparation, basic signal-quality reporting, and a local reproducibility manifest are automated.
 - Training itself still runs in the upstream RVC interface; OneClick does not yet orchestrate training jobs, resume checkpoints, or validate the resulting model's singing quality.
 - A short voice reference is not a standard RVC checkpoint.
 - A successful training run does not establish that the model is suitable for inference until its checkpoint passes preflight and a real conversion is listened to.
