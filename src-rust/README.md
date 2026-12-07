@@ -32,6 +32,10 @@ cargo run
 
 The current `POST /jobs` request waits for the compatibility inference process to finish. The persisted job state is still recorded as queued/running/completed/failed, but background execution and live progress reporting from the Python inference process are not implemented yet. The progress endpoint and queued-job cancellation transition are available for the forthcoming worker queue; cancellation cannot interrupt an already-running compatibility process.
 
+## Canonical JSON contract
+
+The shared Rust library exposes `canonicalization::canonicalize`, `hash_canonical`, and `is_canonicalizable`. It uses RFC 8785 JCS serialization and preserves the Python application's additional ASCII-only object-key policy. The Rust tests consume the same committed fixtures as `tests/test_canonicalization.py`, including the RFC 8785 Appendix B floating-point vectors, canonicalization sample, and nested non-ASCII-key rejection case. The `serde_jcs` dependency is pinned to `0.1.0` to retain compatibility with the package's declared Rust 1.75 minimum.
+
 ## SQLite job history
 
 The Rust service stores metadata at `data/jobs.sqlite3`. SQLite `user_version` is set to schema version `1`; legacy version-0 databases are adopted without dropping the existing `jobs` table, and unknown future versions are rejected. It does not store audio or model bytes in SQLite. On startup, jobs left queued or running are marked failed with an interruption message; they are not resumed automatically. Completed jobs must point to an existing, non-empty output file.

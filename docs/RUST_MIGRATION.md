@@ -47,10 +47,11 @@ The Rust service is an integration foundation, not a feature-complete replacemen
 - [x] Port the job state machine and SQLite storage baseline with persistent history, validated transitions, output checks, and interrupted-job recovery.
 - [x] Add SQLite `user_version` tracking, accept the legacy version-0 jobs table, and reject unsupported future versions.
 - [ ] Add explicit forward-only migrations when a schema change is introduced.
-- [ ] Preserve JCS canonicalization byte-for-byte against the current conformance fixtures.
+- [x] Preserve JCS canonicalization byte-for-byte against the current conformance fixtures using the committed RFC 8785 vectors and Python-compatible SHA-256 outputs.
 - [ ] Port path confinement, artifact hashes, model quarantine, and fail-closed model preflight semantics.
 - [x] Add Rust unit tests for job persistence, transitions, invalid progress, output validation, and interrupted-job recovery.
-- [ ] Add Rust tests using the current JSON fixtures and migration/rollback cases.
+- [x] Add Rust tests using the current JCS JSON fixtures, including IEEE-754 Appendix B vectors and nested non-ASCII-key rejection.
+- [ ] Add Rust migration/rollback cases for the remaining versioned domain contracts.
 
 ### R2 — Native audio services
 
