@@ -1,33 +1,39 @@
-# Rust migration: application core
+# Rust application core
 
-The Rust application shell is now the target host for OneClick AI Cover. The existing Python/Demucs/RVC runtime is retained only as a compatibility bridge until native or independently packaged inference backends replace it.
+The Rust application shell owns the local API and durable job-history state. Demucs/PyTorch and upstream RVC inference/training remain isolated in the existing Python compatibility runtime until replacement adapters pass parity and safety tests.
 
 ## Current boundary
 
-- **Rust:** local loopback HTTP service, authentication, upload validation, path confinement, output contract, and process orchestration.
-- **Python compatibility bridge:** existing Demucs/PyTorch and upstream RVC inference/training dependencies.
-- **Models and user data:** remain local under `models/`, `uploads/`, and `outputs/`.
+- **Rust:** loopback HTTP service, bearer authentication, bounded uploads, request validation, SQLite job history, job state transitions, and process orchestration.
+- **Python compatibility bridge:** Demucs/PyTorch and upstream RVC inference/training dependencies.
+- **Local data:** model checkpoints, uploads, generated audio, logs, and SQLite metadata remain on the user's machine.
 
-The Rust service binds to `127.0.0.1` by default and rejects non-loopback bind addresses. Set `ONECLICK_PORT` to change the port. Set `ONECLICK_API_TOKEN` to supply a token of at least 32 characters; otherwise a per-process random token is generated.
+The service binds to `127.0.0.1` by default and rejects non-loopback bind addresses. Set `ONECLICK_PORT` to change the port. Set `ONECLICK_API_TOKEN` to supply a token of at least 32 characters; otherwise a random per-process token is generated. All API routes require `Authorization: Bearer <token>`.
 
-## Build
+## Build and test
 
 Install the stable Rust toolchain, then run:
 
 ```powershell
-cargo check
-cargo test
+cargo fmt --all -- --check
+cargo clippy --all-targets --all-features -- -D warnings
+cargo test --all-targets
 cargo run
 ```
 
-The service exposes authenticated `GET /health` and `POST /jobs`. The job route accepts multipart fields `song`, `model`, `format`, `pitch`, `rights_confirmed`, and `trust_confirmed`. This first migration slice is an integration foundation, not yet a feature-complete replacement for the Gradio UI, training workflow, or existing SQLite job-history API.
+## API
 
-## Migration phases
+- `GET /health` — authenticated service health.
+- `POST /jobs` — multipart cover request; accepts `song`, `model`, `format`, `pitch`, `rights_confirmed`, and `trust_confirmed`.
+- `GET /jobs` — authenticated job history.
+- `GET /jobs/:id` — authenticated job detail.
 
-1. **Rust host and contracts:** service lifecycle, request validation, local paths, authentication, process supervision.
-2. **Rust domain core:** job state machine, SQLite persistence, voice profiles, consent/provenance policy, canonical JSON contracts.
-3. **Native audio services:** audio probing/resampling/mixing and format conversion; preserve fixture-based numerical behavior.
-4. **Inference adapters:** retain Python only where upstream model runtimes require it; replace adapters only after parity tests.
-5. **Studio UI and packaging:** responsive desktop UI, updater/signing, offline install and clean-machine verification.
+The current `POST /jobs` request waits for the compatibility inference process to finish. The persisted job state is still recorded as queued/running/completed/failed, but background execution, progress polling during inference, and cancellation are not implemented yet.
 
-Do not remove the Python compatibility runtime until Demucs and RVC have equivalent verified adapters and the real authorized-audio acceptance workflow passes.
+## SQLite job history
+
+The Rust service stores metadata at `data/jobs.sqlite3`. It does not store audio or model bytes in SQLite. On startup, jobs left queued or running are marked failed with an interruption message; they are not resumed automatically. Completed jobs must point to an existing, non-empty output file.
+
+## Migration gates
+
+Do not remove the Python compatibility runtime until Demucs and RVC have equivalent verified adapters and the authorized-audio acceptance workflow passes. A Rust wrapper does not make an untrusted Python or `.pth` checkpoint safe.
