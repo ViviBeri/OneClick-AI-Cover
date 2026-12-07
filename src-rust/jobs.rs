@@ -66,6 +66,8 @@ struct JobUpdate<'a> {
     error: Option<&'a str>,
 }
 
+const JOB_SCHEMA_VERSION: i64 = 1;
+
 pub struct JobStore {
     connection: Mutex<Connection>,
 }
@@ -92,6 +94,13 @@ impl JobStore {
     }
 
     fn initialize(connection: Connection, persistent: bool) -> Result<Self> {
+        let schema_version: i64 =
+            connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
+        if schema_version < 0 || schema_version > JOB_SCHEMA_VERSION {
+            bail!(
+                "Unsupported job database schema version: {schema_version}; supported version is {JOB_SCHEMA_VERSION}."
+            );
+        }
         connection.execute_batch(
             "PRAGMA foreign_keys = ON;
              CREATE TABLE IF NOT EXISTS jobs (
@@ -105,6 +114,9 @@ impl JobStore {
                  error TEXT
              );",
         )?;
+        if schema_version == 0 {
+            connection.pragma_update(None, "user_version", JOB_SCHEMA_VERSION)?;
+        }
         if persistent {
             connection.execute_batch("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;")?;
         }
@@ -355,6 +367,7 @@ fn row_to_job(row: &rusqlite::Row<'_>) -> rusqlite::Result<ProcessingJob> {
 #[cfg(test)]
 mod tests {
     use super::{JobStatus, JobStore};
+    use rusqlite::Connection;
     use std::fs;
     use tempfile::tempdir;
 
@@ -430,6 +443,26 @@ mod tests {
                 Some("The application closed before this job finished.")
             );
         }
+    }
+
+    #[test]
+    fn initializes_legacy_database_schema_and_rejects_newer_versions() {
+        let directory = tempdir().unwrap();
+        let database = directory.path().join("legacy.sqlite3");
+        let store = JobStore::open(&database).unwrap();
+        drop(store);
+        let connection = Connection::open(&database).unwrap();
+        let version: i64 = connection
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .unwrap();
+        assert_eq!(version, 1);
+        drop(connection);
+
+        let newer = directory.path().join("newer.sqlite3");
+        let connection = Connection::open(&newer).unwrap();
+        connection.pragma_update(None, "user_version", 99).unwrap();
+        drop(connection);
+        assert!(JobStore::open(&newer).is_err());
     }
 
     #[test]
