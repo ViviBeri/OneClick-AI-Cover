@@ -87,12 +87,9 @@ mod tests {
     use serde_json::{Number, Value};
     use sha2::{Digest, Sha256};
 
-    const NUMBER_FIXTURE: &str =
-        include_str!("../tests/fixtures/jcs/appendix_b_numbers.json");
-    const SAMPLE_FIXTURE: &str =
-        include_str!("../tests/fixtures/jcs/canonicalization_sample.json");
-    const NON_ASCII_FIXTURE: &str =
-        include_str!("../tests/fixtures/jcs/non_ascii_object_key.json");
+    const NUMBER_FIXTURE: &str = include_str!("../tests/fixtures/jcs/appendix_b_numbers.json");
+    const SAMPLE_FIXTURE: &str = include_str!("../tests/fixtures/jcs/canonicalization_sample.json");
+    const NON_ASCII_FIXTURE: &str = include_str!("../tests/fixtures/jcs/non_ascii_object_key.json");
 
     #[test]
     fn appendix_b_number_vectors_match_python_canonical_bytes_and_hashes() {
@@ -101,19 +98,22 @@ mod tests {
 
         for vector in vectors {
             let name = vector["name"].as_str().expect("vector name");
-            let bits = u64::from_str_radix(
-                vector["ieee754"].as_str().expect("IEEE-754 hex"),
-                16,
-            )
-            .expect("valid IEEE-754 hex");
+            let bits = u64::from_str_radix(vector["ieee754"].as_str().expect("IEEE-754 hex"), 16)
+                .expect("valid IEEE-754 hex");
             let number = f64::from_bits(bits);
             let value = Value::Number(Number::from_f64(number).expect("finite fixture number"));
-            let expected = vector["expected"].as_str().expect("expected canonical form");
+            let expected = vector["expected"]
+                .as_str()
+                .expect("expected canonical form");
             let expected_hash = vector["expected_sha256"]
                 .as_str()
                 .expect("expected SHA-256");
 
-            assert_eq!(canonicalize(&value).expect(name), expected.as_bytes(), "{name}");
+            assert_eq!(
+                canonicalize(&value).expect(name),
+                expected.as_bytes(),
+                "{name}"
+            );
             assert_eq!(hash_canonical(&value).expect(name), expected_hash, "{name}");
         }
     }
@@ -127,7 +127,10 @@ mod tests {
 
         assert_eq!(canonical, expected.as_bytes());
         assert_eq!(format!("{:x}", Sha256::digest(&canonical)), expected_hash);
-        assert_eq!(hash_canonical(&fixture["input"]).expect("sample hash"), expected_hash);
+        assert_eq!(
+            hash_canonical(&fixture["input"]).expect("sample hash"),
+            expected_hash
+        );
     }
 
     #[test]
@@ -169,6 +172,9 @@ mod tests {
         let first = canonicalize(&value).expect("first canonicalization");
         let reparsed: Value = serde_json::from_slice(&first).expect("canonical JSON parses");
 
-        assert_eq!(canonicalize(&reparsed).expect("second canonicalization"), first);
+        assert_eq!(
+            canonicalize(&reparsed).expect("second canonicalization"),
+            first
+        );
     }
 }
