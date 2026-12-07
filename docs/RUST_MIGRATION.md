@@ -45,7 +45,8 @@ The Rust service is an integration foundation, not a feature-complete replacemen
 - [ ] Port versioned VoiceProfile and VocalPerformanceDescriptor contracts.
 - [ ] Implement consent/provenance checks at job creation and immediately before export/share.
 - [x] Port the job state machine and SQLite storage baseline with persistent history, validated transitions, output checks, and interrupted-job recovery.
-- [ ] Add explicit SQLite schema-version tracking and forward-only migrations.
+- [x] Add SQLite `user_version` tracking, accept the legacy version-0 jobs table, and reject unsupported future versions.
+- [ ] Add explicit forward-only migrations when a schema change is introduced.
 - [ ] Preserve JCS canonicalization byte-for-byte against the current conformance fixtures.
 - [ ] Port path confinement, artifact hashes, model quarantine, and fail-closed model preflight semantics.
 - [x] Add Rust unit tests for job persistence, transitions, invalid progress, output validation, and interrupted-job recovery.
