@@ -347,96 +347,90 @@ async fn create_job(
                 .into_response();
         }
     };
-    if let Err(error) = state.jobs.mark_running(&job.id, "Starting audio inference") {
-        let _ = fs::remove_file(&song_path).await;
-        return (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            format!("Could not start processing job: {error}"),
-        )
-            .into_response();
-    }
+    let job_id = job.id.clone();
+    let jobs = Arc::clone(&state.jobs);
+    let song_path_for_worker = song_path.clone();
+    let output_dir_for_worker = output_dir.clone();
 
-    let output = Command::new(bridge)
-        .arg(script)
-        .arg("--song")
-        .arg(&song_path)
-        .arg("--model")
-        .arg(&model_path)
-        .arg("--output-dir")
-        .arg(&output_dir)
-        .arg("--format")
-        .arg(&format)
-        .arg("--pitch")
-        .arg(pitch.to_string())
-        .arg("--confirm-rights")
-        .arg("--trust-model")
-        .env("HF_HUB_DISABLE_TELEMETRY", "1")
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .output()
-        .await;
+    tokio::spawn(async move {
+        if let Err(error) = jobs.mark_running(&job_id, "Starting audio inference") {
+            let _ = jobs.fail(&job_id, &error.to_string());
+            let _ = fs::remove_file(&song_path_for_worker).await;
+            return;
+        }
 
-    match output {
-        Ok(result) if result.status.success() => {
-            let stdout = String::from_utf8_lossy(&result.stdout);
-            let path = stdout
-                .lines()
-                .find_map(|line| line.strip_prefix("Cover created: "))
-                .map(str::to_string);
-            match path {
-                Some(path) => match state.jobs.complete(&job.id, &path) {
-                    Ok(_) => Json(CoverResponse {
-                        status: "completed",
-                        message:
-                            "Inference completed through the isolated Python compatibility bridge."
-                                .into(),
-                        output: Some(path),
-                        job_id: job.id,
-                    })
-                    .into_response(),
-                    Err(error) => {
-                        let _ = state.jobs.fail(&job.id, &error.to_string());
-                        (
-                            StatusCode::UNPROCESSABLE_ENTITY,
-                            format!("Inference output failed validation: {error}"),
-                        )
-                            .into_response()
+        let output = Command::new(bridge)
+            .arg(script)
+            .arg("--song")
+            .arg(&song_path_for_worker)
+            .arg("--model")
+            .arg(&model_path)
+            .arg("--output-dir")
+            .arg(&output_dir_for_worker)
+            .arg("--format")
+            .arg(&format)
+            .arg("--pitch")
+            .arg(pitch.to_string())
+            .arg("--confirm-rights")
+            .arg("--trust-model")
+            .env("HF_HUB_DISABLE_TELEMETRY", "1")
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .output()
+            .await;
+
+        match output {
+            Ok(result) if result.status.success() => {
+                let stdout = String::from_utf8_lossy(&result.stdout);
+                let path = stdout
+                    .lines()
+                    .find_map(|line| line.strip_prefix("Cover created: "))
+                    .map(str::to_string);
+                match path {
+                    Some(path) => {
+                        if let Err(error) = jobs.complete(&job_id, &path) {
+                            let _ = jobs.fail(&job_id, &error.to_string());
+                        }
                     }
-                },
-                None => {
-                    let message = "Inference completed but did not report an output path.";
-                    let _ = state.jobs.fail(&job.id, message);
-                    (StatusCode::UNPROCESSABLE_ENTITY, message).into_response()
+                    None => {
+                        let _ = jobs.fail(
+                            &job_id,
+                            "Inference completed but did not report an output path.",
+                        );
+                    }
                 }
             }
+            Ok(result) => {
+                let diagnostic = String::from_utf8_lossy(&result.stderr);
+                let tail = diagnostic
+                    .chars()
+                    .rev()
+                    .take(3000)
+                    .collect::<String>()
+                    .chars()
+                    .rev()
+                    .collect::<String>();
+                let _ = jobs.fail(&job_id, &tail);
+            }
+            Err(error) => {
+                let _ = jobs.fail(&job_id, &error.to_string());
+            }
         }
-        Ok(result) => {
-            let diagnostic = String::from_utf8_lossy(&result.stderr);
-            let tail = diagnostic
-                .chars()
-                .rev()
-                .take(3000)
-                .collect::<String>()
-                .chars()
-                .rev()
-                .collect::<String>();
-            let _ = state.jobs.fail(&job.id, &tail);
-            (
-                StatusCode::UNPROCESSABLE_ENTITY,
-                format!("Inference failed: {tail}"),
-            )
-                .into_response()
-        }
-        Err(error) => {
-            let _ = state.jobs.fail(&job.id, &error.to_string());
-            (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                format!("Could not start inference bridge: {error}"),
-            )
-                .into_response()
-        }
-    }
+
+        let _ = fs::remove_file(&song_path_for_worker).await;
+    });
+
+    (
+        StatusCode::ACCEPTED,
+        Json(CoverResponse {
+            status: "queued",
+            message: "Processing job accepted. Poll GET /jobs/:id for status.".into(),
+            output: None,
+            job_id: job.id,
+        }),
+    )
+        .into_response()
 }
 
 fn safe_audio_name(name: &str) -> bool {
