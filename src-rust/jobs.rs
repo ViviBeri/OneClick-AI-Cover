@@ -174,28 +174,34 @@ impl JobStore {
     }
 
     pub fn mark_running(&self, id: &str, message: &str) -> Result<ProcessingJob> {
-        self.replace(id, JobUpdate {
-            allowed: &[JobStatus::Queued],
-            status: Some(JobStatus::Running),
-            progress: None,
-            message,
-            output_path: None,
-            error: None,
-        })
+        self.replace(
+            id,
+            JobUpdate {
+                allowed: &[JobStatus::Queued],
+                status: Some(JobStatus::Running),
+                progress: None,
+                message,
+                output_path: None,
+                error: None,
+            },
+        )
     }
 
     pub fn update_progress(&self, id: &str, progress: f64, message: &str) -> Result<ProcessingJob> {
         if !progress.is_finite() || !(0.0..=1.0).contains(&progress) {
             bail!("Job progress must be between 0.0 and 1.0.");
         }
-        self.replace(id, JobUpdate {
-            allowed: &[JobStatus::Running],
-            status: None,
-            progress: Some(progress),
-            message,
-            output_path: None,
-            error: None,
-        })
+        self.replace(
+            id,
+            JobUpdate {
+                allowed: &[JobStatus::Running],
+                status: None,
+                progress: Some(progress),
+                message,
+                output_path: None,
+                error: None,
+            },
+        )
     }
 
     pub fn complete(&self, id: &str, output_path: impl AsRef<Path>) -> Result<ProcessingJob> {
@@ -207,39 +213,48 @@ impl JobStore {
         if !metadata.is_file() || metadata.len() == 0 {
             bail!("A completed job must reference an existing, non-empty output file.");
         }
-        self.replace(id, JobUpdate {
-            allowed: &[JobStatus::Running],
-            status: Some(JobStatus::Completed),
-            progress: Some(1.0),
-            message: "Completed",
-            output_path: Some(output_path),
-            error: None,
-        })
+        self.replace(
+            id,
+            JobUpdate {
+                allowed: &[JobStatus::Running],
+                status: Some(JobStatus::Completed),
+                progress: Some(1.0),
+                message: "Completed",
+                output_path: Some(output_path),
+                error: None,
+            },
+        )
     }
 
     pub fn fail(&self, id: &str, error: &str) -> Result<ProcessingJob> {
         if error.trim().is_empty() {
             bail!("A failed job must include an error message.");
         }
-        self.replace(id, JobUpdate {
-            allowed: &[JobStatus::Queued, JobStatus::Running],
-            status: Some(JobStatus::Failed),
-            progress: None,
-            message: "Failed",
-            output_path: None,
-            error: Some(error),
-        })
+        self.replace(
+            id,
+            JobUpdate {
+                allowed: &[JobStatus::Queued, JobStatus::Running],
+                status: Some(JobStatus::Failed),
+                progress: None,
+                message: "Failed",
+                output_path: None,
+                error: Some(error),
+            },
+        )
     }
 
     pub fn cancel(&self, id: &str) -> Result<ProcessingJob> {
-        self.replace(id, JobUpdate {
-            allowed: &[JobStatus::Queued],
-            status: Some(JobStatus::Cancelled),
-            progress: None,
-            message: "Cancelled before processing started",
-            output_path: None,
-            error: None,
-        })
+        self.replace(
+            id,
+            JobUpdate {
+                allowed: &[JobStatus::Queued],
+                status: Some(JobStatus::Cancelled),
+                progress: None,
+                message: "Cancelled before processing started",
+                output_path: None,
+                error: None,
+            },
+        )
     }
 
     fn replace(&self, id: &str, changes: JobUpdate<'_>) -> Result<ProcessingJob> {
