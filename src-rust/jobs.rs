@@ -67,8 +67,9 @@ impl JobStore {
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
         let path = path.as_ref();
         if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent)
-                .with_context(|| format!("Cannot create job database directory: {}", parent.display()))?;
+            std::fs::create_dir_all(parent).with_context(|| {
+                format!("Cannot create job database directory: {}", parent.display())
+            })?;
         }
         let connection = Connection::open(path)
             .with_context(|| format!("Cannot open job database: {}", path.display()))?;
@@ -174,12 +175,7 @@ impl JobStore {
         )
     }
 
-    pub fn update_progress(
-        &self,
-        id: &str,
-        progress: f64,
-        message: &str,
-    ) -> Result<ProcessingJob> {
+    pub fn update_progress(&self, id: &str, progress: f64, message: &str) -> Result<ProcessingJob> {
         if !progress.is_finite() || !(0.0..=1.0).contains(&progress) {
             bail!("Job progress must be between 0.0 and 1.0.");
         }
@@ -195,7 +191,9 @@ impl JobStore {
     }
 
     pub fn complete(&self, id: &str, output_path: impl AsRef<Path>) -> Result<ProcessingJob> {
-        let output_path = output_path.as_ref().canonicalize()
+        let output_path = output_path
+            .as_ref()
+            .canonicalize()
             .context("Completed job output file does not exist")?;
         let metadata = std::fs::metadata(&output_path)?;
         if !metadata.is_file() || metadata.len() == 0 {
@@ -251,8 +249,8 @@ impl JobStore {
     ) -> Result<ProcessingJob> {
         let mut connection = self.lock()?;
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let mut job = get_from(&transaction, id)?
-            .ok_or_else(|| anyhow!("Unknown processing job: {id}"))?;
+        let mut job =
+            get_from(&transaction, id)?.ok_or_else(|| anyhow!("Unknown processing job: {id}"))?;
         if !allowed.contains(&job.status) {
             bail!("Cannot update a {} job.", job.status.as_str());
         }
@@ -278,7 +276,9 @@ impl JobStore {
                 job.progress,
                 job.message,
                 job.updated_at.to_rfc3339(),
-                job.output_path.as_ref().map(|path| path.to_string_lossy().into_owned()),
+                job.output_path
+                    .as_ref()
+                    .map(|path| path.to_string_lossy().into_owned()),
                 job.error,
                 job.id
             ],
@@ -314,11 +314,13 @@ fn row_to_job(row: &rusqlite::Row<'_>) -> rusqlite::Result<ProcessingJob> {
     let parse_time = |value: String| {
         DateTime::parse_from_rfc3339(&value)
             .map(|time| time.with_timezone(&Utc))
-            .map_err(|error| rusqlite::Error::FromSqlConversionFailure(
-                value.len(),
-                rusqlite::types::Type::Text,
-                Box::new(error),
-            ))
+            .map_err(|error| {
+                rusqlite::Error::FromSqlConversionFailure(
+                    value.len(),
+                    rusqlite::types::Type::Text,
+                    Box::new(error),
+                )
+            })
     };
     let status = JobStatus::parse(&status).map_err(|error| {
         rusqlite::Error::FromSqlConversionFailure(
@@ -355,8 +357,17 @@ mod tests {
         let store = JobStore::open(&database).unwrap();
         let queued = store.create("Waiting to start").unwrap();
         assert_eq!(queued.status, JobStatus::Queued);
-        assert_eq!(store.mark_running(&queued.id, "Starting").unwrap().status, JobStatus::Running);
-        assert_eq!(store.update_progress(&queued.id, 0.45, "Separating vocals").unwrap().progress, 0.45);
+        assert_eq!(
+            store.mark_running(&queued.id, "Starting").unwrap().status,
+            JobStatus::Running
+        );
+        assert_eq!(
+            store
+                .update_progress(&queued.id, 0.45, "Separating vocals")
+                .unwrap()
+                .progress,
+            0.45
+        );
         let completed = store.complete(&queued.id, &output).unwrap();
         assert_eq!(completed.status, JobStatus::Completed);
         drop(store);
@@ -370,7 +381,9 @@ mod tests {
     fn rejects_invalid_progress_and_terminal_transitions() {
         let store = JobStore::in_memory().unwrap();
         let queued = store.create("Queued").unwrap();
-        assert!(store.update_progress(&queued.id, f64::NAN, "Invalid").is_err());
+        assert!(store
+            .update_progress(&queued.id, f64::NAN, "Invalid")
+            .is_err());
         assert!(store.update_progress(&queued.id, 1.1, "Invalid").is_err());
         let cancelled = store.cancel(&queued.id).unwrap();
         assert_eq!(cancelled.status, JobStatus::Cancelled);
@@ -401,7 +414,10 @@ mod tests {
         for id in [&queued.id, &running.id] {
             let restored = reopened.get(id).unwrap().unwrap();
             assert_eq!(restored.status, JobStatus::Failed);
-            assert_eq!(restored.error.as_deref(), Some("The application closed before this job finished."));
+            assert_eq!(
+                restored.error.as_deref(),
+                Some("The application closed before this job finished.")
+            );
         }
     }
 
