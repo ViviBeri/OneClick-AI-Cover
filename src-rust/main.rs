@@ -5,12 +5,12 @@ use axum::{
     extract::{DefaultBodyLimit, Multipart, Path as AxumPath, State},
     http::{header, HeaderMap, StatusCode},
     response::{IntoResponse, Response},
-    routing::{get, post},
+    routing::{delete, get, post},
     Json, Router,
 };
 use jobs::JobStore;
 use rand::{distributions::Alphanumeric, Rng};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::{
     env,
     net::SocketAddr,
@@ -43,6 +43,12 @@ struct CoverResponse {
     message: String,
     output: Option<String>,
     job_id: String,
+}
+
+#[derive(Deserialize)]
+struct ProgressRequest {
+    progress: f64,
+    message: String,
 }
 
 #[tokio::main]
@@ -81,7 +87,8 @@ async fn main() -> Result<()> {
     let app = Router::new()
         .route("/health", get(health))
         .route("/jobs", post(create_job).get(list_jobs))
-        .route("/jobs/:id", get(get_job))
+        .route("/jobs/:id", get(get_job).delete(cancel_job))
+        .route("/jobs/:id/progress", post(update_job_progress))
         .layer(DefaultBodyLimit::max(MAX_UPLOAD_BYTES))
         .layer(RequestBodyLimitLayer::new(MAX_UPLOAD_BYTES))
         .with_state(state);
@@ -145,6 +152,43 @@ async fn get_job(
         Err(error) => (
             StatusCode::INTERNAL_SERVER_ERROR,
             format!("Could not read processing job: {error}"),
+        )
+            .into_response(),
+    }
+}
+
+async fn update_job_progress(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    AxumPath(id): AxumPath<String>,
+    Json(request): Json<ProgressRequest>,
+) -> Response {
+    if let Err(response) = authenticate(&state, &headers) {
+        return response;
+    }
+    match state.jobs.update_progress(&id, request.progress, &request.message) {
+        Ok(job) => Json(job).into_response(),
+        Err(error) => (
+            StatusCode::CONFLICT,
+            format!("Could not update processing job: {error}"),
+        )
+            .into_response(),
+    }
+}
+
+async fn cancel_job(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    AxumPath(id): AxumPath<String>,
+) -> Response {
+    if let Err(response) = authenticate(&state, &headers) {
+        return response;
+    }
+    match state.jobs.cancel(&id) {
+        Ok(job) => Json(job).into_response(),
+        Err(error) => (
+            StatusCode::CONFLICT,
+            format!("Could not cancel processing job: {error}"),
         )
             .into_response(),
     }
