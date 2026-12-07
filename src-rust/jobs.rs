@@ -96,7 +96,7 @@ impl JobStore {
     fn initialize(connection: Connection, persistent: bool) -> Result<Self> {
         let schema_version: i64 =
             connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
-        if schema_version < 0 || schema_version > JOB_SCHEMA_VERSION {
+        if !(0..=JOB_SCHEMA_VERSION).contains(&schema_version) {
             bail!(
                 "Unsupported job database schema version: {schema_version}; supported version is {JOB_SCHEMA_VERSION}."
             );
