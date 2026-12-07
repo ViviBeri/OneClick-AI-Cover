@@ -1,11 +1,15 @@
+mod jobs;
+
 use anyhow::{bail, Context, Result};
 use axum::{
     extract::{DefaultBodyLimit, Multipart, State},
     http::{header, HeaderMap, StatusCode},
     response::{IntoResponse, Response},
     routing::{get, post},
+    extract::Path as AxumPath,
     Json, Router,
 };
+use jobs::JobStore;
 use rand::{distributions::Alphanumeric, Rng};
 use serde::Serialize;
 use std::{
@@ -24,6 +28,7 @@ const MAX_UPLOAD_BYTES: usize = 512 * 1024 * 1024;
 struct AppState {
     token: Arc<String>,
     root: PathBuf,
+    jobs: Arc<JobStore>,
 }
 
 #[derive(Serialize)]
@@ -38,6 +43,7 @@ struct CoverResponse {
     status: &'static str,
     message: String,
     output: Option<String>,
+    job_id: String,
 }
 
 #[tokio::main]
@@ -67,13 +73,16 @@ async fn main() -> Result<()> {
         fs::create_dir_all(root.join(dir)).await?;
     }
 
+    let jobs = Arc::new(JobStore::open(root.join("data/jobs.sqlite3"))?);
     let state = AppState {
         token: Arc::new(token),
         root,
+        jobs,
     };
     let app = Router::new()
         .route("/health", get(health))
-        .route("/jobs", post(create_job))
+        .route("/jobs", post(create_job).get(list_jobs))
+        .route("/jobs/:id", get(get_job))
         .layer(DefaultBodyLimit::max(MAX_UPLOAD_BYTES))
         .layer(RequestBodyLimitLayer::new(MAX_UPLOAD_BYTES))
         .with_state(state);
@@ -107,6 +116,39 @@ async fn health(State(state): State<AppState>, headers: HeaderMap) -> Response {
         inference_bridge: "python-compatibility",
     })
     .into_response()
+}
+
+async fn list_jobs(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    if let Err(response) = authenticate(&state, &headers) {
+        return response;
+    }
+    match state.jobs.list() {
+        Ok(jobs) => Json(jobs).into_response(),
+        Err(error) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("Could not read job history: {error}"),
+        )
+            .into_response(),
+    }
+}
+
+async fn get_job(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    AxumPath(id): AxumPath<String>,
+) -> Response {
+    if let Err(response) = authenticate(&state, &headers) {
+        return response;
+    }
+    match state.jobs.get(&id) {
+        Ok(Some(job)) => Json(job).into_response(),
+        Ok(None) => (StatusCode::NOT_FOUND, "Processing job was not found").into_response(),
+        Err(error) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("Could not read processing job: {error}"),
+        )
+            .into_response(),
+    }
 }
 
 async fn create_job(
@@ -248,6 +290,26 @@ async fn create_job(
             .into_response();
     }
 
+    let job = match state.jobs.create("Waiting to start") {
+        Ok(job) => job,
+        Err(error) => {
+            let _ = fs::remove_file(&song_path).await;
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("Could not create processing job: {error}"),
+            )
+                .into_response();
+        }
+    };
+    if let Err(error) = state.jobs.mark_running(&job.id, "Starting audio inference") {
+        let _ = fs::remove_file(&song_path).await;
+        return (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("Could not start processing job: {error}"),
+        )
+            .into_response();
+    }
+
     let output = Command::new(bridge)
         .arg(script)
         .arg("--song")
@@ -276,13 +338,30 @@ async fn create_job(
                 .lines()
                 .find_map(|line| line.strip_prefix("Cover created: "))
                 .map(str::to_string);
-            Json(CoverResponse {
-                status: "completed",
-                message: "Inference completed through the isolated Python compatibility bridge."
-                    .into(),
-                output: path,
-            })
-            .into_response()
+            match path {
+                Some(path) => match state.jobs.complete(&job.id, &path) {
+                    Ok(_) => Json(CoverResponse {
+                        status: "completed",
+                        message: "Inference completed through the isolated Python compatibility bridge.".into(),
+                        output: Some(path),
+                        job_id: job.id,
+                    })
+                    .into_response(),
+                    Err(error) => {
+                        let _ = state.jobs.fail(&job.id, &error.to_string());
+                        (
+                            StatusCode::UNPROCESSABLE_ENTITY,
+                            format!("Inference output failed validation: {error}"),
+                        )
+                            .into_response()
+                    }
+                },
+                None => {
+                    let message = "Inference completed but did not report an output path.";
+                    let _ = state.jobs.fail(&job.id, message);
+                    (StatusCode::UNPROCESSABLE_ENTITY, message).into_response()
+                }
+            }
         }
         Ok(result) => {
             let diagnostic = String::from_utf8_lossy(&result.stderr);
@@ -294,17 +373,21 @@ async fn create_job(
                 .chars()
                 .rev()
                 .collect::<String>();
+            let _ = state.jobs.fail(&job.id, &tail);
             (
                 StatusCode::UNPROCESSABLE_ENTITY,
                 format!("Inference failed: {tail}"),
             )
                 .into_response()
         }
-        Err(error) => (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            format!("Could not start inference bridge: {error}"),
-        )
-            .into_response(),
+        Err(error) => {
+            let _ = state.jobs.fail(&job.id, &error.to_string());
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("Could not start inference bridge: {error}"),
+            )
+                .into_response()
+        },
     }
 }
 
