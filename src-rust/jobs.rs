@@ -33,14 +33,14 @@ impl JobStatus {
         }
     }
 
-    fn parse(value: &str) -> Result<Self> {
+    fn parse(value: &str) -> std::result::Result<Self, String> {
         match value {
             "queued" => Ok(Self::Queued),
             "running" => Ok(Self::Running),
             "completed" => Ok(Self::Completed),
             "failed" => Ok(Self::Failed),
             "cancelled" => Ok(Self::Cancelled),
-            _ => bail!("Unknown persisted job status: {value}"),
+            _ => Err(format!("Unknown persisted job status: {value}")),
         }
     }
 }
@@ -326,7 +326,7 @@ fn row_to_job(row: &rusqlite::Row<'_>) -> rusqlite::Result<ProcessingJob> {
         rusqlite::Error::FromSqlConversionFailure(
             status.len(),
             rusqlite::types::Type::Text,
-            Box::new(error),
+            Box::new(std::io::Error::new(std::io::ErrorKind::InvalidData, error)),
         )
     })?;
     Ok(ProcessingJob {
