@@ -34,7 +34,7 @@ The current `POST /jobs` request waits for the compatibility inference process t
 
 ## SQLite job history
 
-The Rust service stores metadata at `data/jobs.sqlite3`. It does not store audio or model bytes in SQLite. On startup, jobs left queued or running are marked failed with an interruption message; they are not resumed automatically. Completed jobs must point to an existing, non-empty output file.
+The Rust service stores metadata at `data/jobs.sqlite3`. SQLite `user_version` is set to schema version `1`; legacy version-0 databases are adopted without dropping the existing `jobs` table, and unknown future versions are rejected. It does not store audio or model bytes in SQLite. On startup, jobs left queued or running are marked failed with an interruption message; they are not resumed automatically. Completed jobs must point to an existing, non-empty output file.
 
 ## Migration gates
 
