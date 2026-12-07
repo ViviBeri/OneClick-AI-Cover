@@ -411,7 +411,12 @@ async fn create_job(
                     .chars()
                     .rev()
                     .collect::<String>();
-                let _ = jobs.fail(&job_id, &tail);
+                let message = if tail.trim().is_empty() {
+                    format!("Inference process exited with status {}.", result.status)
+                } else {
+                    tail
+                };
+                let _ = jobs.fail(&job_id, &message);
             }
             Err(error) => {
                 let _ = jobs.fail(&job_id, &error.to_string());
