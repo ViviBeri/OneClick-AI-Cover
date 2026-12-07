@@ -57,6 +57,15 @@ pub struct ProcessingJob {
     pub error: Option<String>,
 }
 
+struct JobUpdate<'a> {
+    allowed: &'a [JobStatus],
+    status: Option<JobStatus>,
+    progress: Option<f64>,
+    message: &'a str,
+    output_path: Option<PathBuf>,
+    error: Option<&'a str>,
+}
+
 pub struct JobStore {
     connection: Mutex<Connection>,
 }
@@ -77,6 +86,7 @@ impl JobStore {
     }
 
     /// Create an isolated in-memory store for tests.
+    #[cfg(test)]
     pub fn in_memory() -> Result<Self> {
         Self::initialize(Connection::open_in_memory()?, false)
     }
@@ -164,30 +174,28 @@ impl JobStore {
     }
 
     pub fn mark_running(&self, id: &str, message: &str) -> Result<ProcessingJob> {
-        self.replace(
-            id,
-            &[JobStatus::Queued],
-            Some(JobStatus::Running),
-            None,
+        self.replace(id, JobUpdate {
+            allowed: &[JobStatus::Queued],
+            status: Some(JobStatus::Running),
+            progress: None,
             message,
-            None,
-            None,
-        )
+            output_path: None,
+            error: None,
+        })
     }
 
     pub fn update_progress(&self, id: &str, progress: f64, message: &str) -> Result<ProcessingJob> {
         if !progress.is_finite() || !(0.0..=1.0).contains(&progress) {
             bail!("Job progress must be between 0.0 and 1.0.");
         }
-        self.replace(
-            id,
-            &[JobStatus::Running],
-            None,
-            Some(progress),
+        self.replace(id, JobUpdate {
+            allowed: &[JobStatus::Running],
+            status: None,
+            progress: Some(progress),
             message,
-            None,
-            None,
-        )
+            output_path: None,
+            error: None,
+        })
     }
 
     pub fn complete(&self, id: &str, output_path: impl AsRef<Path>) -> Result<ProcessingJob> {
@@ -199,74 +207,62 @@ impl JobStore {
         if !metadata.is_file() || metadata.len() == 0 {
             bail!("A completed job must reference an existing, non-empty output file.");
         }
-        self.replace(
-            id,
-            &[JobStatus::Running],
-            Some(JobStatus::Completed),
-            Some(1.0),
-            "Completed",
-            Some(output_path),
-            None,
-        )
+        self.replace(id, JobUpdate {
+            allowed: &[JobStatus::Running],
+            status: Some(JobStatus::Completed),
+            progress: Some(1.0),
+            message: "Completed",
+            output_path: Some(output_path),
+            error: None,
+        })
     }
 
     pub fn fail(&self, id: &str, error: &str) -> Result<ProcessingJob> {
         if error.trim().is_empty() {
             bail!("A failed job must include an error message.");
         }
-        self.replace(
-            id,
-            &[JobStatus::Queued, JobStatus::Running],
-            Some(JobStatus::Failed),
-            None,
-            "Failed",
-            None,
-            Some(error),
-        )
+        self.replace(id, JobUpdate {
+            allowed: &[JobStatus::Queued, JobStatus::Running],
+            status: Some(JobStatus::Failed),
+            progress: None,
+            message: "Failed",
+            output_path: None,
+            error: Some(error),
+        })
     }
 
     pub fn cancel(&self, id: &str) -> Result<ProcessingJob> {
-        self.replace(
-            id,
-            &[JobStatus::Queued],
-            Some(JobStatus::Cancelled),
-            None,
-            "Cancelled before processing started",
-            None,
-            None,
-        )
+        self.replace(id, JobUpdate {
+            allowed: &[JobStatus::Queued],
+            status: Some(JobStatus::Cancelled),
+            progress: None,
+            message: "Cancelled before processing started",
+            output_path: None,
+            error: None,
+        })
     }
 
-    fn replace(
-        &self,
-        id: &str,
-        allowed: &[JobStatus],
-        status: Option<JobStatus>,
-        progress: Option<f64>,
-        message: &str,
-        output_path: Option<PathBuf>,
-        error: Option<&str>,
-    ) -> Result<ProcessingJob> {
+    fn replace(&self, id: &str, changes: JobUpdate<'_>) -> Result<ProcessingJob> {
         let mut connection = self.lock()?;
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let mut job =
             get_from(&transaction, id)?.ok_or_else(|| anyhow!("Unknown processing job: {id}"))?;
-        if !allowed.contains(&job.status) {
+        if !changes.allowed.contains(&job.status) {
             bail!("Cannot update a {} job.", job.status.as_str());
         }
-        if let Some(status) = status {
+        if let Some(status) = changes.status {
             job.status = status;
         }
-        if let Some(progress) = progress {
+        if let Some(progress) = changes.progress {
             job.progress = progress;
         }
-        job.message = message.to_owned();
+        job.message = changes.message.to_owned();
         job.updated_at = Utc::now();
-        if output_path.is_some() {
-            job.output_path = output_path;
+        if let Some(output_path) = changes.output_path {
+            job.output_path = Some(output_path);
         }
-        if error.is_some() {
-            job.error = error.map(str::to_owned);
+        if let Some(error) = changes.error {
+            job.error = Some(error.to_owned());
         }
         transaction.execute(
             "UPDATE jobs SET status = ?1, progress = ?2, message = ?3,
