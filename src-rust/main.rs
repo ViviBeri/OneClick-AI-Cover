@@ -1,14 +1,20 @@
 use anyhow::{bail, Context, Result};
 use axum::{
     extract::{DefaultBodyLimit, Multipart, State},
-    http::{header, HeaderValue, Method, StatusCode},
+    http::{header, HeaderMap, StatusCode},
     response::{IntoResponse, Response},
     routing::{get, post},
     Json, Router,
 };
 use rand::{distributions::Alphanumeric, Rng};
-use serde::{Deserialize, Serialize};
-use std::{env, net::SocketAddr, path::{Path, PathBuf}, process::Stdio, sync::Arc};
+use serde::Serialize;
+use std::{
+    env,
+    net::SocketAddr,
+    path::{Path, PathBuf},
+    process::Stdio,
+    sync::Arc,
+};
 use tokio::{fs, process::Command};
 use tower_http::limit::RequestBodyLimitLayer;
 
@@ -27,16 +33,6 @@ struct Health {
     inference_bridge: &'static str,
 }
 
-#[derive(Deserialize)]
-struct CoverRequest {
-    song: String,
-    model: String,
-    output_format: Option<String>,
-    pitch: Option<i32>,
-    rights_confirmed: bool,
-    trust_confirmed: bool,
-}
-
 #[derive(Serialize)]
 struct CoverResponse {
     status: &'static str,
@@ -51,24 +47,37 @@ async fn main() -> Result<()> {
     if host != "127.0.0.1" && host != "::1" && host != "localhost" {
         bail!("The application API may only bind to loopback.");
     }
-    let port: u16 = env::var("ONECLICK_PORT").unwrap_or_else(|_| "8765".into()).parse()
+
+    let port: u16 = env::var("ONECLICK_PORT")
+        .unwrap_or_else(|_| "8765".into())
+        .parse()
         .context("ONECLICK_PORT must be a valid TCP port")?;
     let token = env::var("ONECLICK_API_TOKEN").unwrap_or_else(|_| {
-        rand::thread_rng().sample_iter(&Alphanumeric).take(48).map(char::from).collect()
+        rand::thread_rng()
+            .sample_iter(&Alphanumeric)
+            .take(48)
+            .map(char::from)
+            .collect()
     });
-    if token.len() < 32 { bail!("ONECLICK_API_TOKEN must contain at least 32 characters."); }
+    if token.len() < 32 {
+        bail!("ONECLICK_API_TOKEN must contain at least 32 characters.");
+    }
 
     for dir in ["uploads", "models/voices", "outputs", "logs", "data"] {
         fs::create_dir_all(root.join(dir)).await?;
     }
 
-    let state = AppState { token: Arc::new(token), root };
+    let state = AppState {
+        token: Arc::new(token),
+        root,
+    };
     let app = Router::new()
         .route("/health", get(health))
         .route("/jobs", post(create_job))
         .layer(DefaultBodyLimit::max(MAX_UPLOAD_BYTES))
         .layer(RequestBodyLimitLayer::new(MAX_UPLOAD_BYTES))
         .with_state(state);
+
     let address: SocketAddr = format!("{host}:{port}").parse()?;
     let listener = tokio::net::TcpListener::bind(address).await?;
     println!("OneClick AI Cover Rust service listening on http://{address}");
@@ -76,8 +85,11 @@ async fn main() -> Result<()> {
     Ok(())
 }
 
-async fn authenticate(state: &AppState, headers: &axum::http::HeaderMap) -> Result<(), Response> {
-    let supplied = headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()).unwrap_or("");
+fn authenticate(state: &AppState, headers: &HeaderMap) -> Result<(), Response> {
+    let supplied = headers
+        .get(header::AUTHORIZATION)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or("");
     let expected = format!("Bearer {}", state.token.as_str());
     if supplied.as_bytes() != expected.as_bytes() {
         return Err((StatusCode::UNAUTHORIZED, "Authentication required").into_response());
@@ -85,21 +97,26 @@ async fn authenticate(state: &AppState, headers: &axum::http::HeaderMap) -> Resu
     Ok(())
 }
 
-async fn health(State(state): State<AppState>, headers: axum::http::HeaderMap) -> Response {
-    if let Err(response) = authenticate(&state, &headers).await { return response; }
+async fn health(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    if let Err(response) = authenticate(&state, &headers) {
+        return response;
+    }
     Json(Health {
         status: "ok",
         application: "oneclick-ai-cover",
         inference_bridge: "python-compatibility",
-    }).into_response()
+    })
+    .into_response()
 }
 
 async fn create_job(
     State(state): State<AppState>,
-    headers: axum::http::HeaderMap,
+    headers: HeaderMap,
     mut multipart: Multipart,
 ) -> Response {
-    if let Err(response) = authenticate(&state, &headers).await { return response; }
+    if let Err(response) = authenticate(&state, &headers) {
+        return response;
+    }
 
     let mut song_name: Option<String> = None;
     let mut model_name: Option<String> = None;
@@ -113,77 +130,200 @@ async fn create_job(
         let field = match multipart.next_field().await {
             Ok(Some(field)) => field,
             Ok(None) => break,
-            Err(_) => return (StatusCode::BAD_REQUEST, "Invalid multipart request").into_response(),
+            Err(_) => {
+                return (StatusCode::BAD_REQUEST, "Invalid multipart request").into_response()
+            }
         };
         let name = field.name().unwrap_or("").to_string();
         match name.as_str() {
             "song" => {
                 let filename = field.file_name().unwrap_or("upload.wav").to_string();
                 if !safe_audio_name(&filename) {
-                    return (StatusCode::BAD_REQUEST, "Song must be WAV, MP3, or FLAC").into_response();
+                    return (StatusCode::BAD_REQUEST, "Song must be WAV, MP3, or FLAC")
+                        .into_response();
                 }
                 match field.bytes().await {
-                    Ok(bytes) if !bytes.is_empty() => { song_name = Some(filename); song_bytes = Some(bytes.to_vec()); }
-                    _ => return (StatusCode::BAD_REQUEST, "Song upload is empty or invalid").into_response(),
+                    Ok(bytes) if !bytes.is_empty() => {
+                        song_name = Some(filename);
+                        song_bytes = Some(bytes.to_vec());
+                    }
+                    _ => {
+                        return (StatusCode::BAD_REQUEST, "Song upload is empty or invalid")
+                            .into_response()
+                    }
                 }
             }
             "model" => model_name = field.text().await.ok(),
-            "format" => if let Ok(value) = field.text().await { format = value; },
-            "pitch" => if let Ok(value) = field.text().await { pitch = value.parse().unwrap_or(999); },
-            "rights_confirmed" => rights_confirmed = field.text().await.unwrap_or_default() == "true",
-            "trust_confirmed" => trust_confirmed = field.text().await.unwrap_or_default() == "true",
+            "format" => {
+                if let Ok(value) = field.text().await {
+                    format = value;
+                }
+            }
+            "pitch" => {
+                if let Ok(value) = field.text().await {
+                    pitch = value.parse().unwrap_or(999);
+                }
+            }
+            "rights_confirmed" => {
+                rights_confirmed = field.text().await.unwrap_or_default() == "true"
+            }
+            "trust_confirmed" => {
+                trust_confirmed = field.text().await.unwrap_or_default() == "true"
+            }
             _ => {}
         }
     }
-    if !rights_confirmed { return (StatusCode::FORBIDDEN, "Source audio and target voice permission is required").into_response(); }
-    if !trust_confirmed { return (StatusCode::FORBIDDEN, "Explicit voice-checkpoint trust acknowledgement is required").into_response(); }
-    if !(-24..=24).contains(&pitch) { return (StatusCode::BAD_REQUEST, "Pitch must be between -24 and +24").into_response(); }
-    if format != "WAV" && format != "MP3" { return (StatusCode::BAD_REQUEST, "Format must be WAV or MP3").into_response(); }
-    let Some(song_name) = song_name else { return (StatusCode::BAD_REQUEST, "Song upload is required").into_response(); };
-    let Some(model_name) = model_name else { return (StatusCode::BAD_REQUEST, "Voice model is required").into_response(); };
-    if Path::new(&model_name).file_name().and_then(|v| v.to_str()) != Some(model_name.as_str()) || !model_name.to_lowercase().ends_with(".pth") {
-        return (StatusCode::BAD_REQUEST, "Model must be an existing .pth filename").into_response();
+
+    if !rights_confirmed {
+        return (StatusCode::FORBIDDEN, "Source audio and target voice permission is required")
+            .into_response();
     }
-    let model_path = state.root.join("models/voices").join(&model_name);
-    if !model_path.is_file() { return (StatusCode::NOT_FOUND, "Voice model was not found").into_response(); }
+    if !trust_confirmed {
+        return (StatusCode::FORBIDDEN, "Explicit voice-checkpoint trust acknowledgement is required")
+            .into_response();
+    }
+    if !(-24..=24).contains(&pitch) {
+        return (StatusCode::BAD_REQUEST, "Pitch must be between -24 and +24").into_response();
+    }
+    if format != "WAV" && format != "MP3" {
+        return (StatusCode::BAD_REQUEST, "Format must be WAV or MP3").into_response();
+    }
+
+    let Some(song_name) = song_name else {
+        return (StatusCode::BAD_REQUEST, "Song upload is required").into_response();
+    };
+    let Some(model_name) = model_name else {
+        return (StatusCode::BAD_REQUEST, "Voice model is required").into_response();
+    };
+    if Path::new(&model_name).file_name().and_then(|value| value.to_str())
+        != Some(model_name.as_str())
+        || !model_name.to_lowercase().ends_with(".pth")
+    {
+        return (StatusCode::BAD_REQUEST, "Model must be an existing .pth filename")
+            .into_response();
+    }
+
+    let model_dir = state.root.join("models/voices");
+    let model_path = match fs::canonicalize(model_dir.join(&model_name)).await {
+        Ok(path) if path.starts_with(&model_dir) && path.is_file() => path,
+        _ => return (StatusCode::NOT_FOUND, "Voice model was not found").into_response(),
+    };
 
     let upload_dir = state.root.join("uploads");
     let output_dir = state.root.join("outputs");
-    let unique = rand::thread_rng().sample_iter(&Alphanumeric).take(12).map(char::from).collect::<String>();
-    let safe_song = format!("{}-{}", unique, song_name);
-    let song_path = upload_dir.join(&safe_song);
+    let unique: String = rand::thread_rng()
+        .sample_iter(&Alphanumeric)
+        .take(12)
+        .map(char::from)
+        .collect();
+    let song_path = upload_dir.join(format!("{unique}-{song_name}"));
+
     if let Some(bytes) = song_bytes {
         if let Err(error) = fs::write(&song_path, bytes).await {
-            return (StatusCode::INTERNAL_SERVER_ERROR, format!("Could not save upload: {error}")).into_response();
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("Could not save upload: {error}"),
+            )
+                .into_response();
         }
     }
+
     let bridge = state.root.join(".venv/Scripts/python.exe");
     let script = state.root.join("scripts/run_local_cover.py");
     if !bridge.is_file() || !script.is_file() {
         let _ = fs::remove_file(&song_path).await;
-        return (StatusCode::SERVICE_UNAVAILABLE, "Python inference bridge is not installed.").into_response();
+        return (StatusCode::SERVICE_UNAVAILABLE, "Python inference bridge is not installed.")
+            .into_response();
     }
+
     let output = Command::new(bridge)
-        .arg(script).arg("--song").arg(&song_path).arg("--model").arg(&model_path)
-        .arg("--output-dir").arg(&output_dir).arg("--format").arg(&format)
-        .arg("--pitch").arg(pitch.to_string()).arg("--confirm-rights").arg("--trust-model")
-        .stdout(Stdio::piped()).stderr(Stdio::piped()).output().await;
+        .arg(script)
+        .arg("--song")
+        .arg(&song_path)
+        .arg("--model")
+        .arg(&model_path)
+        .arg("--output-dir")
+        .arg(&output_dir)
+        .arg("--format")
+        .arg(&format)
+        .arg("--pitch")
+        .arg(pitch.to_string())
+        .arg("--confirm-rights")
+        .arg("--trust-model")
+        .env("HF_HUB_DISABLE_TELEMETRY", "1")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .output()
+        .await;
+
     match output {
         Ok(result) if result.status.success() => {
-            let text = String::from_utf8_lossy(&result.stdout);
-            let path = text.lines().find_map(|line| line.strip_prefix("Cover created: ")).map(str::to_string);
-            Json(CoverResponse { status: "completed", message: "Inference completed through the isolated Python compatibility bridge.".into(), output: path }).into_response()
+            let stdout = String::from_utf8_lossy(&result.stdout);
+            let path = stdout
+                .lines()
+                .find_map(|line| line.strip_prefix("Cover created: "))
+                .map(str::to_string);
+            Json(CoverResponse {
+                status: "completed",
+                message: "Inference completed through the isolated Python compatibility bridge."
+                    .into(),
+                output: path,
+            })
+            .into_response()
         }
         Ok(result) => {
             let diagnostic = String::from_utf8_lossy(&result.stderr);
-            (StatusCode::UNPROCESSABLE_ENTITY, format!("Inference failed: {}", diagnostic.chars().rev().take(3000).collect::<String>().chars().rev().collect::<String>())).into_response()
+            let tail = diagnostic
+                .chars()
+                .rev()
+                .take(3000)
+                .collect::<String>()
+                .chars()
+                .rev()
+                .collect::<String>();
+            (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                format!("Inference failed: {tail}"),
+            )
+                .into_response()
         }
-        Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, format!("Could not start inference bridge: {error}")).into_response(),
+        Err(error) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("Could not start inference bridge: {error}"),
+        )
+            .into_response(),
     }
 }
 
 fn safe_audio_name(name: &str) -> bool {
     let path = Path::new(name);
-    path.file_name().and_then(|v| v.to_str()) == Some(name)
-        && matches!(path.extension().and_then(|v| v.to_str()).unwrap_or("").to_ascii_lowercase().as_str(), "wav" | "mp3" | "flac")
+    path.file_name().and_then(|value| value.to_str()) == Some(name)
+        && matches!(
+            path.extension()
+                .and_then(|value| value.to_str())
+                .unwrap_or("")
+                .to_ascii_lowercase()
+                .as_str(),
+            "wav" | "mp3" | "flac"
+        )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::safe_audio_name;
+
+    #[test]
+    fn accepts_supported_audio_names() {
+        assert!(safe_audio_name("song.wav"));
+        assert!(safe_audio_name("song.MP3"));
+        assert!(safe_audio_name("song.flac"));
+    }
+
+    #[test]
+    fn rejects_path_traversal_and_unsupported_types() {
+        assert!(!safe_audio_name("../song.wav"));
+        assert!(!safe_audio_name("..\\song.wav"));
+        assert!(!safe_audio_name("song.exe"));
+    }
 }
