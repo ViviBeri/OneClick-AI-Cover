@@ -27,8 +27,10 @@ cargo run
 - `POST /jobs` — multipart cover request; accepts `song`, `model`, `format`, `pitch`, `rights_confirmed`, and `trust_confirmed`.
 - `GET /jobs` — authenticated job history.
 - `GET /jobs/:id` — authenticated job detail.
+- `POST /jobs/:id/progress` — authenticated progress update with JSON fields `progress` (0.0–1.0) and `message`; accepted only while running.
+- `DELETE /jobs/:id` — cancel a queued job; running and terminal jobs cannot be cancelled.
 
-The current `POST /jobs` request waits for the compatibility inference process to finish. The persisted job state is still recorded as queued/running/completed/failed, but background execution, progress polling during inference, and cancellation are not implemented yet.
+The current `POST /jobs` request waits for the compatibility inference process to finish. The persisted job state is still recorded as queued/running/completed/failed, but background execution and live progress reporting from the Python inference process are not implemented yet. The progress endpoint and queued-job cancellation transition are available for the forthcoming worker queue; cancellation cannot interrupt an already-running compatibility process.
 
 ## SQLite job history
 
