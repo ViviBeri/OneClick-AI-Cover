@@ -441,7 +441,8 @@ async fn create_job(
 
 fn safe_audio_name(name: &str) -> bool {
     let path = Path::new(name);
-    path.file_name().and_then(|value| value.to_str()) == Some(name)
+    !name.contains('/') && !name.contains('\\\\')
+        && path.file_name().and_then(|value| value.to_str()) == Some(name)
         && matches!(
             path.extension()
                 .and_then(|value| value.to_str())
