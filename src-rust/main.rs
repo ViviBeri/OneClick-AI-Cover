@@ -173,11 +173,17 @@ async fn create_job(
     }
 
     if !rights_confirmed {
-        return (StatusCode::FORBIDDEN, "Source audio and target voice permission is required")
+        return (
+            StatusCode::FORBIDDEN,
+            "Source audio and target voice permission is required",
+        )
             .into_response();
     }
     if !trust_confirmed {
-        return (StatusCode::FORBIDDEN, "Explicit voice-checkpoint trust acknowledgement is required")
+        return (
+            StatusCode::FORBIDDEN,
+            "Explicit voice-checkpoint trust acknowledgement is required",
+        )
             .into_response();
     }
     if !(-24..=24).contains(&pitch) {
@@ -193,11 +199,16 @@ async fn create_job(
     let Some(model_name) = model_name else {
         return (StatusCode::BAD_REQUEST, "Voice model is required").into_response();
     };
-    if Path::new(&model_name).file_name().and_then(|value| value.to_str())
+    if Path::new(&model_name)
+        .file_name()
+        .and_then(|value| value.to_str())
         != Some(model_name.as_str())
         || !model_name.to_lowercase().ends_with(".pth")
     {
-        return (StatusCode::BAD_REQUEST, "Model must be an existing .pth filename")
+        return (
+            StatusCode::BAD_REQUEST,
+            "Model must be an existing .pth filename",
+        )
             .into_response();
     }
 
@@ -230,7 +241,10 @@ async fn create_job(
     let script = state.root.join("scripts/run_local_cover.py");
     if !bridge.is_file() || !script.is_file() {
         let _ = fs::remove_file(&song_path).await;
-        return (StatusCode::SERVICE_UNAVAILABLE, "Python inference bridge is not installed.")
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Python inference bridge is not installed.",
+        )
             .into_response();
     }
 
