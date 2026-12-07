@@ -19,7 +19,8 @@ This is a staged migration. The current production inference stack is Python-bas
 ## Migration boundary introduced on `migration/rust-core-foundation`
 
 - `Cargo.toml`: Rust workspace/package manifest.
-- `src-rust/main.rs`: initial Axum service with loopback-only binding, bearer authentication, bounded multipart uploads, input validation, and a compatibility process bridge.
+- `src-rust/main.rs`: Axum service with loopback-only binding, bearer authentication, bounded multipart uploads, input validation, a compatibility process bridge, and authenticated job-history endpoints.
+- `src-rust/jobs.rs`: SQLite-backed Rust job state machine with persistent history, validated transitions, output-file checks, and interrupted-job recovery.
 - `src-rust/README.md`: build and migration notes.
 - `.github/workflows/rust-core.yml`: formatting, Clippy, and Cargo test checks.
 - `run-rust.bat`: Rust service launcher after release build.
@@ -43,9 +44,11 @@ The Rust service is an integration foundation, not a feature-complete replacemen
 
 - [ ] Port versioned VoiceProfile and VocalPerformanceDescriptor contracts.
 - [ ] Implement consent/provenance checks at job creation and immediately before export/share.
-- [ ] Port the job state machine and SQLite storage with schema-version checks and migrations.
+- [x] Port the job state machine and SQLite storage baseline with persistent history, validated transitions, output checks, and interrupted-job recovery.
+- [ ] Add explicit SQLite schema-version tracking and forward-only migrations.
 - [ ] Preserve JCS canonicalization byte-for-byte against the current conformance fixtures.
 - [ ] Port path confinement, artifact hashes, model quarantine, and fail-closed model preflight semantics.
+- [x] Add Rust unit tests for job persistence, transitions, invalid progress, output validation, and interrupted-job recovery.
 - [ ] Add Rust tests using the current JSON fixtures and migration/rollback cases.
 
 ### R2 — Native audio services
