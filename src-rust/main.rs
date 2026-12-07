@@ -167,9 +167,7 @@ async fn create_job(
             "rights_confirmed" => {
                 rights_confirmed = field.text().await.unwrap_or_default() == "true"
             }
-            "trust_confirmed" => {
-                trust_confirmed = field.text().await.unwrap_or_default() == "true"
-            }
+            "trust_confirmed" => trust_confirmed = field.text().await.unwrap_or_default() == "true",
             _ => {}
         }
     }
