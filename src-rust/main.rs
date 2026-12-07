@@ -2,11 +2,10 @@ mod jobs;
 
 use anyhow::{bail, Context, Result};
 use axum::{
-    extract::{DefaultBodyLimit, Multipart, State},
+    extract::{DefaultBodyLimit, Multipart, Path as AxumPath, State},
     http::{header, HeaderMap, StatusCode},
     response::{IntoResponse, Response},
     routing::{get, post},
-    extract::Path as AxumPath,
     Json, Router,
 };
 use jobs::JobStore;
@@ -342,7 +341,9 @@ async fn create_job(
                 Some(path) => match state.jobs.complete(&job.id, &path) {
                     Ok(_) => Json(CoverResponse {
                         status: "completed",
-                        message: "Inference completed through the isolated Python compatibility bridge.".into(),
+                        message:
+                            "Inference completed through the isolated Python compatibility bridge."
+                                .into(),
                         output: Some(path),
                         job_id: job.id,
                     })
@@ -387,7 +388,7 @@ async fn create_job(
                 format!("Could not start inference bridge: {error}"),
             )
                 .into_response()
-        },
+        }
     }
 }
 
