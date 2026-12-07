@@ -166,7 +166,10 @@ async fn update_job_progress(
     if let Err(response) = authenticate(&state, &headers) {
         return response;
     }
-    match state.jobs.update_progress(&id, request.progress, &request.message) {
+    match state
+        .jobs
+        .update_progress(&id, request.progress, &request.message)
+    {
         Ok(job) => Json(job).into_response(),
         Err(error) => (
             StatusCode::CONFLICT,
