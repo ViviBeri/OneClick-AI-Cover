@@ -36,7 +36,7 @@ The Rust service is an integration foundation, not a feature-complete replacemen
 - [x] Require a per-process bearer token with a minimum length.
 - [x] Bound multipart request sizes and validate audio/model names.
 - [x] Keep the inference engine behind an explicit compatibility bridge.
-- [ ] Compile and test on Linux and Windows CI; resolve all compiler/linter failures.
+- [x] Compile and test on Linux and Windows CI; resolve all compiler/linter failures.
 - [ ] Add Rust unit/integration tests for authentication, path traversal, upload limits, and request validation.
 - [ ] Wire a proper asynchronous job response and pollable state instead of blocking the HTTP request during inference.
 
