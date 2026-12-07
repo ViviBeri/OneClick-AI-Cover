@@ -164,6 +164,16 @@ This remains an advanced, partly manual workflow. The [voice-training guide](doc
 
 </details>
 
+
+## Rust migration
+
+The application layer is moving to Rust in staged, testable increments. The new Rust host provides a loopback-only Axum service with bearer authentication and bounded upload handling. The existing Demucs/PyTorch and upstream RVC inference runtimes remain isolated behind a compatibility bridge while native replacements are evaluated and parity-tested.
+
+- [Rust migration plan](docs/RUST_MIGRATION.md)
+- [Rust core build and service notes](src-rust/README.md)
+
+**Migration status:** Rust foundation added on `migration/rust-core-foundation`. The current Gradio application and Python inference stack remain the active compatibility implementation; this branch does not claim a complete Python removal or end-to-end Rust inference.
+ 
 ## Engineering build log
 
 - [Build Log 01 — Designing a Local-First AI Audio Workflow](docs/BUILD_LOG_01_LOCAL_AI_AUDIO_WORKFLOW.md): pipeline architecture, model handling boundaries, failure checks, CI scope, and remaining real-world verification.
