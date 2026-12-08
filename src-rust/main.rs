@@ -468,12 +468,17 @@ async fn create_job(
                     bytes
                 });
 
-                let status = tokio::select! {
-                    status = child.wait() => status,
-                    _ = &mut cancel_rx => {
-                        let _ = child.kill().await;
-                        child.wait().await
+                let status = loop {
+                    match child.try_wait() {
+                        Ok(Some(status)) => break Ok(status),
+                        Ok(None) => {}
+                        Err(error) => break Err(error),
                     }
+                    if cancel_rx.try_recv().is_ok() {
+                        let _ = child.kill().await;
+                        break child.wait().await;
+                    }
+                    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
                 };
                 let stdout = stdout_task.await.unwrap_or_default();
                 let stderr = stderr_task.await.unwrap_or_default();
