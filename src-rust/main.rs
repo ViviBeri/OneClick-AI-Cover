@@ -19,7 +19,7 @@ use std::{
     process::Stdio,
     sync::{Arc, Mutex},
 };
-use tokio::{fs, io::AsyncReadExt, process::Command, sync::oneshot};
+use tokio::{fs, io::{AsyncBufReadExt, AsyncReadExt, BufReader}, process::Command, sync::oneshot};
 use tower_http::limit::RequestBodyLimitLayer;
 
 const MAX_UPLOAD_BYTES: usize = 512 * 1024 * 1024;
@@ -455,12 +455,31 @@ async fn create_job(
             Ok(mut child) => {
                 let mut stdout = child.stdout.take();
                 let mut stderr = child.stderr.take();
+                let progress_jobs = Arc::clone(&jobs);
+                let progress_job_id = job_id.clone();
                 let stdout_task = tokio::spawn(async move {
-                    let mut bytes = Vec::new();
-                    if let Some(stream) = stdout.as_mut() {
-                        let _ = stream.read_to_end(&mut bytes).await;
+                    let mut output = String::new();
+                    if let Some(stream) = stdout {
+                        let mut reader = BufReader::new(stream);
+                        let mut line = String::new();
+                        loop {
+                            line.clear();
+                            match reader.read_line(&mut line).await {
+                                Ok(0) | Err(_) => break,
+                                Ok(_) => {
+                                    if let Some((progress, message)) = parse_progress_line(&line) {
+                                        let _ = progress_jobs.update_progress(
+                                            &progress_job_id,
+                                            progress,
+                                            message,
+                                        );
+                                    }
+                                    output.push_str(&line);
+                                }
+                            }
+                        }
                     }
-                    bytes
+                    output.into_bytes()
                 });
                 let stderr_task = tokio::spawn(async move {
                     let mut bytes = Vec::new();
@@ -542,6 +561,20 @@ async fn create_job(
         .into_response()
 }
 
+fn parse_progress_line(line: &str) -> Option<(f64, &str)> {
+    let value = line.trim().strip_prefix('[')?;
+    let (percentage, message) = value.split_once("%]")?;
+    let percentage = percentage.trim().parse::<f64>().ok()?;
+    if !percentage.is_finite() || !(0.0..=100.0).contains(&percentage) {
+        return None;
+    }
+    let message = message.trim();
+    if message.is_empty() {
+        return None;
+    }
+    Some((percentage / 100.0, message))
+}
+
 fn safe_audio_name(name: &str) -> bool {
     let path = Path::new(name);
     !name.contains('/')
@@ -560,6 +593,22 @@ fn safe_audio_name(name: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::safe_audio_name;
+
+    #[test]
+    fn parses_only_valid_progress_lines() {
+        assert_eq!(
+            super::parse_progress_line("[ 25.0%] Separating vocals"),
+            Some((0.25, "Separating vocals"))
+        );
+        assert_eq!(
+            super::parse_progress_line("[100.0%] Mixing"),
+            Some((1.0, "Mixing"))
+        );
+        assert!(super::parse_progress_line("ordinary log output").is_none());
+        assert!(super::parse_progress_line("[120.0%] Invalid").is_none());
+        assert!(super::parse_progress_line("[NaN%] Invalid").is_none());
+        assert!(super::parse_progress_line("[20.0%]   ").is_none());
+    }
 
     #[test]
     fn accepts_supported_audio_names() {
