@@ -85,6 +85,20 @@ def test_profile_hash_is_stable_and_uses_canonical_payload_only():
     assert voice_profile_sha256(profile) == voice_profile_sha256(copy.deepcopy(profile))
 
 
+@pytest.mark.parametrize(
+    ("needle", "duplicate"),
+    [
+        ('"schema_version": 1,', '"schema_version": 1, "schema_version": 1,'),
+        ('"provider": "local",', '"provider": "local", "provider": "local",'),
+    ],
+)
+def test_deserializer_rejects_duplicate_json_keys_at_every_depth(needle, duplicate):
+    encoded = json.dumps(make_profile())
+    assert needle in encoded
+    with pytest.raises(VoiceProfileValidationError, match="Duplicate JSON object key"):
+        deserialize_voice_profile(encoded.replace(needle, duplicate, 1))
+
+
 @pytest.mark.parametrize("version", [0, 2, True, "1", None])
 def test_unsupported_or_invalid_schema_versions_fail_with_typed_error(version):
     profile = make_profile()
