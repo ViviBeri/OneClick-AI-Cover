@@ -384,7 +384,10 @@ impl VocalPerformanceDescriptor {
         if self.frame_grid.n_frames != expected_frames {
             bail!("Frame count does not match duration and canonical frame grid.");
         }
-        require_text("separation.engine_identity", &self.separation.engine_identity)?;
+        require_text(
+            "separation.engine_identity",
+            &self.separation.engine_identity,
+        )?;
         if self.separation.quality_gate != "passed" {
             bail!("Source separation quality gate has not passed.");
         }
