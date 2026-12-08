@@ -103,7 +103,10 @@ impl VoiceProfile {
     /// consent must also be checked by the transactional store/policy service.
     pub fn validate(&self) -> Result<()> {
         if self.schema_version != CONTRACT_SCHEMA_VERSION {
-            bail!("Unsupported VoiceProfile schema version: {}", self.schema_version);
+            bail!(
+                "Unsupported VoiceProfile schema version: {}",
+                self.schema_version
+            );
         }
         require_text("profile_id", &self.profile_id)?;
         require_text("display_name", &self.display_name)?;
@@ -228,7 +231,9 @@ impl<T> AnalysisComponent<T> {
             AnalysisStatus::Available if self.data.is_none() => {
                 bail!("{field} is available but has no data.")
             }
-            AnalysisStatus::Unavailable | AnalysisStatus::Failed | AnalysisStatus::LowConfidence
+            AnalysisStatus::Unavailable
+            | AnalysisStatus::Failed
+            | AnalysisStatus::LowConfidence
                 if self.reason.as_deref().unwrap_or("").trim().is_empty() =>
             {
                 bail!("{field} requires a reason when it is not available.")
@@ -307,7 +312,7 @@ impl VocalPerformanceDescriptor {
         }
         let expected_frames = ((self.duration_seconds * f64::from(self.sample_rate_hz))
             / f64::from(self.frame_grid.hop_samples))
-            .floor() as usize
+        .floor() as usize
             + 1;
         if self.frame_grid.n_frames != expected_frames {
             bail!("Frame count does not match duration and canonical frame grid.");
@@ -339,7 +344,11 @@ impl VocalPerformanceDescriptor {
             if data.values.len() != self.frame_grid.n_frames {
                 bail!("RMS frame array must contain exactly n_frames entries.");
             }
-            if data.values.iter().any(|value| !value.is_finite() || *value < 0.0) {
+            if data
+                .values
+                .iter()
+                .any(|value| !value.is_finite() || *value < 0.0)
+            {
                 bail!("RMS values must be finite and non-negative.");
             }
         }
@@ -473,7 +482,9 @@ mod tests {
                 status: AnalysisStatus::Available,
                 reason: None,
                 confidence: None,
-                data: Some(RmsFrames { values: vec![0.0, 0.1, 0.2, 0.0] }),
+                data: Some(RmsFrames {
+                    values: vec![0.0, 0.1, 0.2, 0.0],
+                }),
             },
             created_at: timestamp(),
         }
