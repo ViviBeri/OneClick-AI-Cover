@@ -508,3 +508,52 @@ def test_parent_directory_sync_invokes_injected_fsync(tmp_path):
     calls = []
     publication._sync_parent(tmp_path, lambda descriptor: calls.append(descriptor))
     assert len(calls) == 1
+
+
+
+def test_publication_recovers_orphaned_manifest_temp_and_retries(tmp_path):
+    staging, final, manifest = _publish_inputs(tmp_path, batch_id="orphan-temp")
+    (staging / ".complete-interrupted.tmp").write_bytes(b"partial manifest")
+    result = publish_batch(staging, final, manifest, threading.Lock())
+    assert result.state == "PUBLISHED"
+    assert not list(final.glob(".complete-*.tmp"))
+    assert read_completion_manifest(final, expected_engine_identity="rvc@pinned-sha")
+
+
+def test_publication_rebinds_valid_committed_manifest_for_new_destination(tmp_path):
+    staging, first_final, manifest = _publish_inputs(tmp_path, batch_id="rebind")
+    first_final.mkdir()
+    # Simulate a valid committed v2 marker left in staging by a failed rename.
+    first_final.rmdir()
+    write_completion_manifest(
+        staging,
+        batch_id=manifest["batch_id"],
+        engine_identity=manifest["engine_identity"],
+        batch_name="previous-name",
+    )
+    second_final = tmp_path / "new-destination"
+    result = publish_batch(staging, second_final, manifest, threading.Lock())
+    assert result.state == "PUBLISHED"
+    assert read_completion_manifest(
+        second_final,
+        expected_engine_identity="rvc@pinned-sha",
+        expected_batch_name="new-destination",
+    )
+
+
+def test_commit_completion_manifest_syncs_staging_directory(tmp_path, monkeypatch):
+    import oneclick_cover.batch_contracts as contracts
+
+    staging = tmp_path / ".staging-sync"
+    staging.mkdir()
+    (staging / "track.wav").write_bytes(b"audio")
+    write_completion_manifest(
+        staging,
+        batch_id="sync",
+        engine_identity="rvc@pinned-sha",
+        _defer_commit=True,
+    )
+    synced = []
+    monkeypatch.setattr(contracts, "_fsync_directory", lambda directory, _fsync=os.fsync: synced.append(directory))
+    contracts.commit_completion_manifest(staging)
+    assert synced == [staging]
