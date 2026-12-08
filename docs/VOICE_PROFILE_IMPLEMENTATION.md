@@ -113,6 +113,15 @@ The sequence below is mandatory. Do not allow the canonicalization layer and the
 6. **Content-addressed artifact store and reference-event folding**, including same-volume Windows publication, crash durability, process-safe event appends, reference counts and orphan collection.
 7. **Legacy .pth migration**, with mandatory dry-run mode. Dry-run reports planned profile records, artifact references, conflicts and blocked consent state; it performs no writes or file moves.
 
+### 7.1 Lineage graph and duplicate identity
+
+- Each VoiceProfile snapshot has zero or one parent, represented by the existing `derived_from_profile_id` field. The in-memory graph is therefore a directed parent-pointer graph; a supplied set of snapshots can contain multiple roots.
+- Validate duplicate profile IDs and reject self-edges and every cycle, including cycles spanning more than two profiles.
+- Return a deterministic parent-before-child order. When multiple nodes are ready, order them lexicographically by profile ID.
+- A supplied graph may be a partial view. A parent ID absent from the supplied snapshots is an external ancestor; this is required to preserve an `ancestor_deleted` lineage marker without retaining erased profile payload.
+- Duplicate identity is the combination of the sorted artifact SHA-256 set, canonical engine identity, and canonical consent statement SHA-256. Return explicit duplicate groups with sorted profile IDs; do not silently merge, delete, or rewrite profiles in this stage.
+- The operations are pure in-memory functions. They must not import or initialize RVC, Demucs, CUDA, or remote services.
+
 ## 8. Required negative and invariance tests
 
 - Published JCS conformance vector: exact canonical bytes and independently fixed expected lowercase SHA-256 digest.
