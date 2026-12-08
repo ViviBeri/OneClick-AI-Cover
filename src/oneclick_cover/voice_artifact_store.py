@@ -130,7 +130,7 @@ def validate_artifact_reference_event(event: Any) -> dict[str, Any]:
         raise ArtifactReferenceEventError("event_id must be a non-empty string.")
     if not isinstance(profile_id, str) or not re.fullmatch(r"vp_[A-Za-z0-9_-]{1,124}", profile_id):
         raise ArtifactReferenceEventError("profile_id is invalid.")
-    if kind not in _EVENT_TYPES:
+    if not isinstance(kind, str) or kind not in _EVENT_TYPES:
         raise ArtifactReferenceEventError("event_type must be link or unlink.")
     if isinstance(timestamp, bool) or not isinstance(timestamp, int) or timestamp < 0:
         raise ArtifactReferenceEventError("timestamp_ms must be a non-negative integer.")
@@ -184,11 +184,17 @@ def fold_artifact_reference_events(
             references.remove(profile_id)
 
     states = profile_states or {}
+    if not isinstance(states, Mapping):
+        raise ArtifactReferenceEventError("profile_states must be a mapping.")
     result: dict[str, tuple[str, ...]] = {}
     for artifact_id in sorted(active):
         live = []
         for profile_id in sorted(active[artifact_id]):
             state = states.get(profile_id, {})
+            if not isinstance(state, Mapping):
+                raise ArtifactReferenceEventError(
+                    f"profile_states[{profile_id!r}] must be a mapping."
+                )
             if (
                 state.get("tombstoned") is True
                 or state.get("pending_deletion") is True
