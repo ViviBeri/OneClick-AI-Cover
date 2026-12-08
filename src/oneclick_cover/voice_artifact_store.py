@@ -97,8 +97,9 @@ def _process_lock(lock_path: Path) -> Iterator[None]:
         if os.name == "nt":
             import msvcrt
 
-            stream.seek(0)
-            if stream.read(1) == b"":
+            # Avoid reading a lock file while another process may hold its
+            # byte-range lock; Windows can deny that read before lock acquisition.
+            if lock_path.stat().st_size == 0:
                 stream.seek(0)
                 stream.write(b"0")
                 stream.flush()
