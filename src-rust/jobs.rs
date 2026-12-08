@@ -430,6 +430,22 @@ mod tests {
     }
 
     #[test]
+    fn cancels_running_jobs_and_rejects_late_completion() {
+        let store = JobStore::in_memory().unwrap();
+        let job = store.create("Queued").unwrap();
+        store.mark_running(&job.id, "Inference started").unwrap();
+
+        let cancelled = store.cancel_running(&job.id).unwrap();
+        assert_eq!(cancelled.status, JobStatus::Cancelled);
+        assert_eq!(
+            cancelled.message,
+            "Cancellation requested; stopping inference process"
+        );
+        assert!(store.cancel_running(&job.id).is_err());
+        assert!(store.update_progress(&job.id, 0.5, "Too late").is_err());
+    }
+
+    #[test]
     fn records_failures_and_rejects_empty_errors() {
         let store = JobStore::in_memory().unwrap();
         let job = store.create("Queued").unwrap();
