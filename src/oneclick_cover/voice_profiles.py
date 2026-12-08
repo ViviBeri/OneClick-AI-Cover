@@ -369,7 +369,7 @@ def _probe_schema_version(source: str) -> int:
             index += 1
         if key == "schema_version":
             if found:
-                raise VoiceProfileValidationError("VoiceProfile JSON contains duplicate schema_version fields.")
+                raise VoiceProfileValidationError("Duplicate JSON object key: 'schema_version'.")
             found = True
             try:
                 version, index = decoder.raw_decode(source, index)
