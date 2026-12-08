@@ -49,6 +49,52 @@ def test_put_bytes_rejects_empty_and_non_bytes(tmp_path):
         store.put_bytes("not bytes")
 
 
+@pytest.mark.parametrize("failure_point", ["write", "flush"])
+def test_scratch_write_or_flush_failure_does_not_publish_artifact(
+    tmp_path, monkeypatch, failure_point
+):
+    from pathlib import Path
+
+    store = VoiceArtifactStore(tmp_path / "store")
+    original_open = Path.open
+
+    class FailingStream:
+        def __init__(self, stream):
+            self.stream = stream
+
+        def __enter__(self):
+            self.stream.__enter__()
+            return self
+
+        def __exit__(self, *args):
+            return self.stream.__exit__(*args)
+
+        def write(self, payload):
+            if failure_point == "write":
+                raise OSError("injected write failure")
+            return self.stream.write(payload)
+
+        def flush(self):
+            if failure_point == "flush":
+                raise OSError("injected flush failure")
+            return self.stream.flush()
+
+        def fileno(self):
+            return self.stream.fileno()
+
+    def patched_open(path, *args, **kwargs):
+        stream = original_open(path, *args, **kwargs)
+        if path.suffix == ".tmp" and path.name.startswith("."):
+            return FailingStream(stream)
+        return stream
+
+    monkeypatch.setattr(Path, "open", patched_open)
+    with pytest.raises(OSError, match=f"injected {failure_point} failure"):
+        store.put_bytes(b"must not publish")
+    assert not [path for path in store.object_root.rglob("*") if path.is_file()]
+    assert store.read_reference_events() == ()
+
+
 def test_scratch_fsync_failure_does_not_publish_artifact_or_reference(tmp_path, monkeypatch):
     import oneclick_cover.voice_artifact_store as artifact_store
 
