@@ -269,6 +269,21 @@ impl JobStore {
         )
     }
 
+    /// Mark a running job cancelled after its worker has accepted a kill signal.
+    pub fn cancel_running(&self, id: &str) -> Result<ProcessingJob> {
+        self.replace(
+            id,
+            JobUpdate {
+                allowed: &[JobStatus::Running],
+                status: Some(JobStatus::Cancelled),
+                progress: None,
+                message: "Cancellation requested; stopping inference process",
+                output_path: None,
+                error: None,
+            },
+        )
+    }
+
     fn replace(&self, id: &str, changes: JobUpdate<'_>) -> Result<ProcessingJob> {
         let mut connection = self.lock()?;
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
