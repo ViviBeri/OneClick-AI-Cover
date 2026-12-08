@@ -158,6 +158,20 @@ impl VoiceProfileStore {
             .transpose()
     }
 
+    /// Verify every managed artifact as well as the latest consent event.
+    /// Call this gate immediately before conversion and again before export/share.
+    pub fn eligible_for_conversion_with_artifacts(
+        &self,
+        profile_id: &str,
+        managed_root: impl AsRef<Path>,
+    ) -> Result<VoiceProfile> {
+        let profile = self.eligible_for_conversion(profile_id)?;
+        for artifact in &profile.artifacts {
+            crate::artifacts::verify_managed_artifact(&managed_root, artifact)?;
+        }
+        Ok(profile)
+    }
+
     /// Check structural state and the latest authoritative consent event.
     pub fn eligible_for_conversion(&self, profile_id: &str) -> Result<VoiceProfile> {
         let connection = self.lock()?;
