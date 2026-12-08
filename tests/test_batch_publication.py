@@ -19,10 +19,6 @@ from oneclick_cover.batch_contracts import (
 )
 from oneclick_cover.batch_publication import publish_batch
 
-import threading
-import wave
-
-from oneclick_cover.batch_publication import publish_batch
 
 
 def _write_valid_wav(path, duration=1.0):
@@ -290,6 +286,27 @@ def test_publication_recovers_orphaned_manifest_temp_and_retries(tmp_path):
     assert result.state == "PUBLISHED"
     assert not list(final.glob(".complete-*.tmp"))
     assert read_completion_manifest(final, expected_engine_identity="rvc@pinned-sha")
+
+
+def test_publication_removes_orphan_temp_before_validating_committed_marker(tmp_path):
+    staging, final, manifest = _publish_inputs(tmp_path, batch_id="committed-orphan")
+    write_completion_manifest(
+        staging,
+        batch_id=manifest["batch_id"],
+        engine_identity=manifest["engine_identity"],
+        batch_name="previous-name",
+    )
+    (staging / ".complete-interrupted.tmp").write_bytes(b"partial manifest")
+
+    result = publish_batch(staging, final, manifest, threading.Lock())
+
+    assert result.state == "PUBLISHED"
+    assert not list(final.glob(".complete-*.tmp"))
+    assert read_completion_manifest(
+        final,
+        expected_engine_identity="rvc@pinned-sha",
+        expected_batch_name="published",
+    )
 
 
 def test_publication_rebinds_valid_committed_manifest_for_new_destination(tmp_path):
