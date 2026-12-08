@@ -481,7 +481,12 @@ def test_publication_durability_precedes_published_transition(tmp_path, monkeypa
     def record_fsync(descriptor):
         nonlocal fsync_count
         fsync_count += 1
-        events.append("fsync_manifest" if fsync_count == 1 else "fsync_parent")
+        labels = {
+            1: "fsync_manifest",
+            2: "fsync_staging_directory",
+            3: "fsync_parent",
+        }
+        events.append(labels[fsync_count])
 
     def record_rename(source, destination):
         events.append("rename_staging_to_final")
@@ -493,7 +498,10 @@ def test_publication_durability_precedes_published_transition(tmp_path, monkeypa
     )
     events.append(result.state)
 
-    expected = ["fsync_manifest", "rename_staging_to_final"]
+    expected = ["fsync_manifest"]
+    if os.name != "nt":
+        expected.append("fsync_staging_directory")
+    expected.append("rename_staging_to_final")
     if os.name != "nt":
         expected.append("fsync_parent")
     expected.append("PUBLISHED")
