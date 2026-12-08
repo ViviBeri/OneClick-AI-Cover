@@ -266,5 +266,5 @@ def test_rejected_snapshot_input_bytes_remain_unchanged():
 
 def test_deserializer_rejects_duplicate_schema_version_during_probe():
     payload = '{"schema_version": 1, "schema_version": 1}'
-    with pytest.raises(VoiceProfileValidationError, match="duplicate schema_version"):
+    with pytest.raises(VoiceProfileValidationError, match="Duplicate JSON object key"):
         deserialize_voice_profile(payload)
