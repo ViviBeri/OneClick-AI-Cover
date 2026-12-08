@@ -337,6 +337,31 @@ mod tests {
     }
 
     #[test]
+    fn unverified_imports_are_never_conversion_eligible() {
+        let store = VoiceProfileStore::in_memory().unwrap();
+        let mut imported = profile();
+        imported.profile_id = "vp_unverified_import".into();
+        imported.status = crate::contracts::VoiceProfileStatus::Unverified;
+        imported.provenance.status = crate::contracts::ProvenanceStatus::Unknown;
+        imported.provenance.source = Some("unverified_upload".into());
+        imported.consent.status = ConsentStatus::Unverified;
+        imported.consent.attestation_id = "consent_pending_import".into();
+
+        store.insert_profile(&imported).unwrap();
+        assert!(store.eligible_for_conversion(&imported.profile_id).is_err());
+
+        let mut ready_without_provenance = imported.clone();
+        ready_without_provenance.profile_id = "vp_unknown_provenance".into();
+        ready_without_provenance.status = crate::contracts::VoiceProfileStatus::Ready;
+        ready_without_provenance.consent.status = ConsentStatus::Confirmed;
+        ready_without_provenance.consent.attestation_id = "consent_confirmed_unknown".into();
+        store.insert_profile(&ready_without_provenance).unwrap();
+        assert!(store
+            .eligible_for_conversion(&ready_without_provenance.profile_id)
+            .is_err());
+    }
+
+    #[test]
     fn rejects_missing_parent_and_duplicate_snapshot() {
         let store = VoiceProfileStore::in_memory().unwrap();
         let mut derived = profile();
