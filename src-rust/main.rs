@@ -9,7 +9,7 @@ use axum::{
     Json, Router,
 };
 use jobs::JobStore;
-use oneclick_cover_core::{contracts::VoiceProfileMode, voice_store::VoiceProfileStore};
+use oneclick_ai_cover::{contracts::VoiceProfileMode, voice_store::VoiceProfileStore};
 use rand::{distributions::Alphanumeric, Rng};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -387,7 +387,7 @@ async fn create_job(
         )
             .into_response();
     }
-    let model_path = match oneclick_cover_core::artifacts::verify_managed_artifact(
+    let model_path = match oneclick_ai_cover::artifacts::verify_managed_artifact(
         state.root.join("models/voices"),
         checkpoint_artifacts[0],
     ) {
