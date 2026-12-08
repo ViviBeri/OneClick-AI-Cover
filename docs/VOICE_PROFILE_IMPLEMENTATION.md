@@ -241,8 +241,9 @@ The initial Stage 6 implementation is in `voice_artifact_store.py`:
   are rejected. Tombstoned, withdrawn and pending-deletion profiles do not
   contribute live references when their final profile states are supplied.
 
-Failure-injection tests cover scratch-file fsync and atomic-publication
-failures; both must leave no published artifact file and no reference event.
+Failure-injection tests cover scratch write, userspace flush, file fsync and
+atomic-publication failures; each must leave no published artifact file and no
+reference event.
 The Windows publication path now explicitly flushes the published file with
 `FlushFileBuffers`. CI on Windows is still required to validate this path;
 passing unit tests do not establish power-loss guarantees for every filesystem
