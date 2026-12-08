@@ -42,6 +42,23 @@ def _digest(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def _digest_path(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _write_all(descriptor: int, payload: bytes) -> None:
+    view = memoryview(payload)
+    while view:
+        written = os.write(descriptor, view)
+        if written <= 0:
+            raise ArtifactDurabilityError("Reference event append made no forward progress.")
+        view = view[written:]
+
+
 def _artifact_digest(artifact_id: Any) -> str:
     if not isinstance(artifact_id, str) or not artifact_id.startswith("sha256:"):
         raise ArtifactReferenceEventError("artifact_id must use sha256:<lowercase-hex>.")
@@ -221,7 +238,7 @@ class VoiceArtifactStore:
                 os.replace(scratch, destination)
                 _fsync_directory(destination.parent)
             actual_size = destination.stat().st_size
-            actual_digest = _digest(destination.read_bytes())
+            actual_digest = _digest_path(destination)
             if actual_size != len(data) or actual_digest != digest:
                 raise ArtifactIntegrityError("Published artifact failed post-publication verification.")
             return {
@@ -269,9 +286,7 @@ class VoiceArtifactStore:
             fold_artifact_reference_events([*existing, payload])
             descriptor = os.open(self.events_path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
             try:
-                written = os.write(descriptor, line)
-                if written != len(line):
-                    raise ArtifactDurabilityError("Reference event append was incomplete.")
+                _write_all(descriptor, line)
                 os.fsync(descriptor)
             finally:
                 os.close(descriptor)
