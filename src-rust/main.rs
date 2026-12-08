@@ -411,9 +411,14 @@ async fn create_job(
     let song_path_for_worker = song_path.clone();
     let output_dir_for_worker = output_dir.clone();
     let (cancel_tx, mut cancel_rx) = oneshot::channel();
-    if let Ok(mut active) = cancellations.lock() {
-        active.insert(job_id.clone(), cancel_tx);
-    } else {
+    let cancellation_registered = match cancellations.lock() {
+        Ok(mut active) => {
+            active.insert(job_id.clone(), cancel_tx);
+            true
+        }
+        Err(_) => false,
+    };
+    if !cancellation_registered {
         let _ = state
             .jobs
             .fail(&job_id, "Cancellation registry is unavailable.");
@@ -458,7 +463,7 @@ async fn create_job(
 
         let result = match command.spawn() {
             Ok(mut child) => {
-                let mut stdout = child.stdout.take();
+                let stdout = child.stdout.take();
                 let mut stderr = child.stderr.take();
                 let progress_jobs = Arc::clone(&jobs);
                 let progress_job_id = job_id.clone();
