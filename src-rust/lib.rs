@@ -3,3 +3,4 @@
 pub mod canonicalization;
 pub mod contracts;
 pub mod voice_store;
+pub mod artifacts;
