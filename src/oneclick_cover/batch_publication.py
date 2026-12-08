@@ -6,7 +6,6 @@ the same lock and re-check lifecycle state after acquiring it.
 """
 from __future__ import annotations
 
-import json
 import os
 import threading
 from dataclasses import dataclass
@@ -135,30 +134,26 @@ def publish_batch(
         # This hook is deliberately inside the manifest-writing interval: it
         # lets tests hold the publisher while the manifest has not yet committed.
         marker = staging / MANIFEST_NAME
-        # Recover only publisher-owned temporary artifacts. A committed marker
-        # is validated before it is discarded so corrupt state is never hidden.
+        # Remove only publisher-owned temporary artifacts before validating
+        # the committed marker; otherwise the reader counts an orphan temp file
+        # as an unexpected output and rejects an otherwise recoverable retry.
         recovered_metadata = False
-        if marker.exists():
-            existing_payload = json.loads(marker.read_text(encoding="utf-8"))
-            existing_name = (
-                existing_payload.get("batch_name")
-                if isinstance(existing_payload, dict)
-                else None
-            )
-            read_completion_manifest(
-                staging,
-                expected_engine_identity=engine_identity,
-                expected_batch_name=existing_name if isinstance(existing_name, str) else None,
-                allow_batch_name_mismatch=True,
-            )
-            marker.unlink()
-            recovered_metadata = True
         for temporary in staging.glob(".complete-*.tmp"):
             temporary.unlink(missing_ok=True)
             recovered_metadata = True
         pending = staging / ".complete-pending.tmp"
         if pending.exists():
             pending.unlink()
+            recovered_metadata = True
+        if marker.exists():
+            # Preserve typed manifest-validation errors while allowing a valid
+            # marker from a previous destination name to be rebound on retry.
+            read_completion_manifest(
+                staging,
+                expected_engine_identity=engine_identity,
+                allow_batch_name_mismatch=True,
+            )
+            marker.unlink()
             recovered_metadata = True
         # Persist directory-entry cleanup before preparing a replacement marker.
         if recovered_metadata and os.name != "nt":
@@ -176,8 +171,7 @@ def publish_batch(
         )
         if final.exists():
             raise FileExistsError(f"Batch destination already exists: {final}")
-        if not marker.exists():
-            commit_completion_manifest(staging, _fsync)
+        commit_completion_manifest(staging, _fsync)
         # Exactly one rename is the publication commit point. Do not replace it
         # with mkdir-claim plus moving individual files.
         os.rename(staging, final)
