@@ -25,7 +25,7 @@ This is a staged migration. The current production inference stack is Python-bas
 - `.github/workflows/rust-core.yml`: formatting, Clippy, and Cargo test checks.
 - `run-rust.bat`: Rust service launcher after release build.
 
-The Rust service is an integration foundation, not a feature-complete replacement for Gradio or the existing SQLite job-history and training interfaces. The process bridge currently expects the pre-existing Python application environment and `scripts/run_local_cover.py`. Cover requests return a persistent job ID immediately; inference runs in a Tokio background task. Running-job cancellation terminates the direct Python child process, but descendant-process termination is not yet guaranteed on every platform. Live inference progress is not yet emitted by the bridge.
+The Rust service is an integration foundation, not a feature-complete replacement for Gradio or the existing SQLite job-history and training interfaces. The process bridge currently expects the pre-existing Python application environment and `scripts/run_local_cover.py`. Cover requests return a persistent job ID immediately; inference runs in a Tokio background task. Running-job cancellation terminates the direct Python child process, but descendant-process termination is not yet guaranteed on every platform. The Rust worker parses the bridge's percentage/message progress lines and persists live job progress. Platform-specific process-tree termination remains a separate acceptance task.
 
 ## Phased plan
 
@@ -41,6 +41,7 @@ The Rust service is an integration foundation, not a feature-complete replacemen
 - [x] Return an asynchronous job response and pollable state instead of blocking the HTTP request during inference.
 - [x] Support cancellation of the direct Python compatibility child process for running jobs.
 - [ ] Add platform-specific process-tree termination and integration tests for cancellation races.
+- [x] Parse structured percentage/message output from the compatibility bridge and persist live job progress.
 
 ### R1 — Rust domain and persistence
 
