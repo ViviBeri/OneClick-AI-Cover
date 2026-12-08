@@ -14,11 +14,12 @@ use serde::{Deserialize, Serialize};
 use std::{
     env,
     net::SocketAddr,
+    collections::HashMap,
     path::{Path, PathBuf},
     process::Stdio,
-    sync::Arc,
+    sync::{Arc, Mutex},
 };
-use tokio::{fs, process::Command};
+use tokio::{fs, io::AsyncReadExt, process::Command, sync::oneshot};
 use tower_http::limit::RequestBodyLimitLayer;
 
 const MAX_UPLOAD_BYTES: usize = 512 * 1024 * 1024;
@@ -28,6 +29,7 @@ struct AppState {
     token: Arc<String>,
     root: PathBuf,
     jobs: Arc<JobStore>,
+    cancellations: Arc<Mutex<HashMap<String, oneshot::Sender<()>>>>,
 }
 
 #[derive(Serialize)]
@@ -83,6 +85,7 @@ async fn main() -> Result<()> {
         token: Arc::new(token),
         root,
         jobs,
+        cancellations: Arc::new(Mutex::new(HashMap::new())),
     };
     let app = Router::new()
         .route("/health", get(health))
@@ -187,13 +190,63 @@ async fn cancel_job(
     if let Err(response) = authenticate(&state, &headers) {
         return response;
     }
-    match state.jobs.cancel(&id) {
-        Ok(job) => Json(job).into_response(),
-        Err(error) => (
-            StatusCode::CONFLICT,
-            format!("Could not cancel processing job: {error}"),
-        )
-            .into_response(),
+    let current = match state.jobs.get(&id) {
+        Ok(Some(job)) => job,
+        Ok(None) => return (StatusCode::NOT_FOUND, "Processing job was not found").into_response(),
+        Err(error) => {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("Could not read processing job: {error}"),
+            )
+                .into_response()
+        }
+    };
+
+    match current.status {
+        jobs::JobStatus::Queued => match state.jobs.cancel(&id) {
+            Ok(job) => Json(job).into_response(),
+            Err(error) => (
+                StatusCode::CONFLICT,
+                format!("Could not cancel processing job: {error}"),
+            )
+                .into_response(),
+        },
+        jobs::JobStatus::Running => {
+            let sender = match state.cancellations.lock() {
+                Ok(mut active) => active.remove(&id),
+                Err(_) => {
+                    return (
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        "Cancellation registry is unavailable",
+                    )
+                        .into_response()
+                }
+            };
+            let Some(sender) = sender else {
+                return (
+                    StatusCode::CONFLICT,
+                    "The active inference worker cannot be reached",
+                )
+                    .into_response();
+            };
+            match state.jobs.cancel_running(&id) {
+                Ok(job) => {
+                    let _ = sender.send(());
+                    Json(job).into_response()
+                }
+                Err(error) => {
+                    if let Ok(mut active) = state.cancellations.lock() {
+                        active.insert(id, sender);
+                    }
+                    (
+                        StatusCode::CONFLICT,
+                        format!("Could not cancel processing job: {error}"),
+                    )
+                        .into_response()
+                }
+            }
+        }
+        _ => (StatusCode::CONFLICT, "A terminal job cannot be cancelled").into_response(),
     }
 }
 
@@ -349,17 +402,34 @@ async fn create_job(
     };
     let job_id = job.id.clone();
     let jobs = Arc::clone(&state.jobs);
+    let cancellations = Arc::clone(&state.cancellations);
     let song_path_for_worker = song_path.clone();
     let output_dir_for_worker = output_dir.clone();
+    let (cancel_tx, mut cancel_rx) = oneshot::channel();
+    if let Ok(mut active) = cancellations.lock() {
+        active.insert(job_id.clone(), cancel_tx);
+    } else {
+        let _ = state.jobs.fail(&job_id, "Cancellation registry is unavailable.");
+        let _ = fs::remove_file(&song_path).await;
+        return (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Could not register the inference worker",
+        )
+            .into_response();
+    }
 
     tokio::spawn(async move {
         if let Err(error) = jobs.mark_running(&job_id, "Starting audio inference") {
             let _ = jobs.fail(&job_id, &error.to_string());
+            if let Ok(mut active) = cancellations.lock() {
+                active.remove(&job_id);
+            }
             let _ = fs::remove_file(&song_path_for_worker).await;
             return;
         }
 
-        let output = Command::new(bridge)
+        let mut command = Command::new(bridge);
+        command
             .arg(script)
             .arg("--song")
             .arg(&song_path_for_worker)
@@ -377,12 +447,44 @@ async fn create_job(
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
-            .output()
-            .await;
+            .kill_on_drop(true);
 
-        match output {
-            Ok(result) if result.status.success() => {
-                let stdout = String::from_utf8_lossy(&result.stdout);
+        let result = match command.spawn() {
+            Ok(mut child) => {
+                let mut stdout = child.stdout.take();
+                let mut stderr = child.stderr.take();
+                let stdout_task = tokio::spawn(async move {
+                    let mut bytes = Vec::new();
+                    if let Some(stream) = stdout.as_mut() {
+                        let _ = stream.read_to_end(&mut bytes).await;
+                    }
+                    bytes
+                });
+                let stderr_task = tokio::spawn(async move {
+                    let mut bytes = Vec::new();
+                    if let Some(stream) = stderr.as_mut() {
+                        let _ = stream.read_to_end(&mut bytes).await;
+                    }
+                    bytes
+                });
+
+                let status = tokio::select! {
+                    status = child.wait() => status,
+                    _ = &mut cancel_rx => {
+                        let _ = child.kill().await;
+                        child.wait().await
+                    }
+                };
+                let stdout = stdout_task.await.unwrap_or_default();
+                let stderr = stderr_task.await.unwrap_or_default();
+                status.map(|status| (status, stdout, stderr))
+            }
+            Err(error) => Err(error),
+        };
+
+        match result {
+            Ok((status, stdout, _stderr)) if status.success() => {
+                let stdout = String::from_utf8_lossy(&stdout);
                 let path = stdout
                     .lines()
                     .find_map(|line| line.strip_prefix("Cover created: "))
@@ -401,28 +503,22 @@ async fn create_job(
                     }
                 }
             }
-            Ok(result) => {
-                let diagnostic = String::from_utf8_lossy(&result.stderr);
-                let tail = diagnostic
-                    .chars()
-                    .rev()
-                    .take(3000)
-                    .collect::<String>()
-                    .chars()
-                    .rev()
-                    .collect::<String>();
-                let message = if tail.trim().is_empty() {
-                    format!("Inference process exited with status {}.", result.status)
+            Ok((status, _stdout, _stderr)) => {
+                if matches!(jobs.get(&job_id), Ok(Some(job)) if job.status == jobs::JobStatus::Cancelled) {
+                    // The cancellation request already persisted the terminal state.
                 } else {
-                    tail
-                };
-                let _ = jobs.fail(&job_id, &message);
+                    let message = format!("Inference process exited with status {status}.");
+                    let _ = jobs.fail(&job_id, &message);
+                }
             }
             Err(error) => {
                 let _ = jobs.fail(&job_id, &error.to_string());
             }
         }
 
+        if let Ok(mut active) = cancellations.lock() {
+            active.remove(&job_id);
+        }
         let _ = fs::remove_file(&song_path_for_worker).await;
     });
 
