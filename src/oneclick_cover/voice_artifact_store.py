@@ -79,6 +79,36 @@ def _fsync_directory(path: Path) -> None:
         os.close(descriptor)
 
 
+def _flush_windows_file(path: Path) -> None:
+    """Flush a published file through the Windows file-system cache."""
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    create_file = kernel32.CreateFileW
+    create_file.argtypes = [
+        ctypes.c_wchar_p, ctypes.c_uint32, ctypes.c_uint32,
+        ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p,
+    ]
+    create_file.restype = ctypes.c_void_p
+    flush = kernel32.FlushFileBuffers
+    flush.argtypes = [ctypes.c_void_p]
+    flush.restype = ctypes.c_int
+    close = kernel32.CloseHandle
+    close.argtypes = [ctypes.c_void_p]
+    close.restype = ctypes.c_int
+    # GENERIC_READ | GENERIC_WRITE; share read/write/delete; OPEN_EXISTING.
+    handle = create_file(str(path), 0x80000000 | 0x40000000, 0x1 | 0x2 | 0x4,
+                         None, 3, 0x80, None)
+    invalid = ctypes.c_void_p(-1).value
+    if handle == invalid:
+        error = ctypes.get_last_error()
+        raise ArtifactDurabilityError(f"Windows artifact open for flush failed: WinError {error}.")
+    try:
+        if not flush(handle):
+            error = ctypes.get_last_error()
+            raise ArtifactDurabilityError(f"Windows artifact flush failed: WinError {error}.")
+    finally:
+        close(handle)
+
+
 def _publish_windows(source: Path, destination: Path) -> None:
     move_file = ctypes.WinDLL("kernel32", use_last_error=True).MoveFileExW
     move_file.argtypes = [ctypes.c_wchar_p, ctypes.c_wchar_p, ctypes.c_uint]
@@ -87,6 +117,7 @@ def _publish_windows(source: Path, destination: Path) -> None:
     if not move_file(str(source), str(destination), flags):
         error = ctypes.get_last_error()
         raise ArtifactDurabilityError(f"Windows durable publication failed: WinError {error}.")
+    _flush_windows_file(destination)
 
 
 @contextmanager
