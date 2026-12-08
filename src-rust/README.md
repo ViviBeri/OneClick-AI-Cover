@@ -28,9 +28,9 @@ cargo run
 - `GET /jobs` — authenticated job history.
 - `GET /jobs/:id` — authenticated job detail.
 - `POST /jobs/:id/progress` — authenticated progress update with JSON fields `progress` (0.0–1.0) and `message`; accepted only while running.
-- `DELETE /jobs/:id` — cancel a queued job; running and terminal jobs cannot be cancelled.
+- `DELETE /jobs/:id` — cancel a queued job or request termination of an active compatibility process; terminal jobs cannot be cancelled.
 
-The current `POST /jobs` request waits for the compatibility inference process to finish. The persisted job state is still recorded as queued/running/completed/failed, but background execution and live progress reporting from the Python inference process are not implemented yet. The progress endpoint and queued-job cancellation transition are available for the forthcoming worker queue; cancellation cannot interrupt an already-running compatibility process.
+`POST /jobs` returns `202 Accepted` with a persistent job ID while inference runs in a Tokio task. The worker captures process output, persists completion/failure, and removes its temporary upload. `DELETE /jobs/:id` signals an active worker and terminates the direct Python child process. This does not guarantee termination of descendant processes spawned by Python on every platform. The progress endpoint remains an administrative state update; the Python bridge does not yet publish live inference progress.
 
 ## Canonical JSON contract
 
