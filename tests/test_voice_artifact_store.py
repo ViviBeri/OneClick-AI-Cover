@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import copy
+import multiprocessing
 
 import pytest
 
@@ -150,3 +151,27 @@ def test_incomplete_event_log_fails_closed(tmp_path):
     store.events_path.write_bytes(b'{"event_id":"partial"}')
     with pytest.raises(ArtifactReferenceEventError, match="incomplete final line"):
         store.read_reference_events()
+
+
+
+def _append_from_child(root: str, profile_id: str) -> None:
+    child_store = VoiceArtifactStore(root)
+    child_store.append_reference_event(
+        event(f"event-{profile_id}", "link", profile_id, 100)
+    )
+
+
+def test_cross_process_reference_appends_do_not_interleave_or_drop_events(tmp_path):
+    root = str(tmp_path / "shared-store")
+    processes = [
+        multiprocessing.Process(target=_append_from_child, args=(root, "vp_first")),
+        multiprocessing.Process(target=_append_from_child, args=(root, "vp_second")),
+    ]
+    for process in processes:
+        process.start()
+    for process in processes:
+        process.join(timeout=20)
+        assert process.exitcode == 0
+    events = VoiceArtifactStore(root).read_reference_events()
+    assert {item["profile_id"] for item in events} == {"vp_first", "vp_second"}
+    assert len(events) == 2
