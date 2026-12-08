@@ -8,6 +8,8 @@ import json
 import pytest
 
 from oneclick_cover.voice_profiles import (
+    CURRENT_SCHEMA_VERSION,
+    MIN_SUPPORTED_SCHEMA_VERSION,
     UnsupportedSchemaVersionError,
     VoiceProfileNotEligibleError,
     VoiceProfileValidationError,
@@ -226,3 +228,43 @@ def test_revoked_consent_blocks_eligibility():
     profile["status"] = "broken"
     with pytest.raises(VoiceProfileNotEligibleError, match="consent is not confirmed"):
         assert_profile_eligible(profile)
+
+
+def test_deserializer_rejects_newer_schema_before_decoding_other_fields():
+    payload = '{"schema_version": 2, "untrusted": {"nested": [not valid JSON]}}'
+    with pytest.raises(UnsupportedSchemaVersionError, match="supported range"):
+        deserialize_voice_profile(payload)
+
+
+@pytest.mark.parametrize("version", [0, -1, True, 1.0, "1", None])
+def test_deserializer_schema_probe_rejects_invalid_versions(version):
+    payload = json.dumps({"schema_version": version})
+    with pytest.raises(UnsupportedSchemaVersionError):
+        deserialize_voice_profile(payload)
+
+
+def test_deserializer_rejects_missing_schema_version_before_full_validation():
+    payload = '{"profile_id": "vp_missing", "untrusted": [not valid JSON]}'
+    with pytest.raises(UnsupportedSchemaVersionError, match="missing"):
+        deserialize_voice_profile(payload)
+
+
+def test_current_schema_snapshot_round_trips_byte_identically():
+    assert MIN_SUPPORTED_SCHEMA_VERSION == CURRENT_SCHEMA_VERSION == 1
+    original = serialize_voice_profile(make_profile())
+    loaded = deserialize_voice_profile(original)
+    assert serialize_voice_profile(loaded) == original
+
+
+def test_rejected_snapshot_input_bytes_remain_unchanged():
+    original = b'{"schema_version": 99, "profile_id": "vp_future"}'
+    before = bytes(original)
+    with pytest.raises(UnsupportedSchemaVersionError):
+        deserialize_voice_profile(original)
+    assert original == before
+
+
+def test_deserializer_rejects_duplicate_schema_version_during_probe():
+    payload = '{"schema_version": 1, "schema_version": 1}'
+    with pytest.raises(VoiceProfileValidationError, match="duplicate schema_version"):
+        deserialize_voice_profile(payload)
