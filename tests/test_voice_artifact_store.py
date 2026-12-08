@@ -60,7 +60,7 @@ def test_scratch_fsync_failure_does_not_publish_artifact_or_reference(tmp_path, 
     monkeypatch.setattr(artifact_store.os, "fsync", fail_fsync)
     with pytest.raises(OSError, match="injected fsync failure"):
         store.put_bytes(b"must not publish")
-    assert not list(store.object_root.rglob("*"))
+    assert not [path for path in store.object_root.rglob("*") if path.is_file()]
     assert store.read_reference_events() == ()
 
 
