@@ -27,7 +27,9 @@ pub fn verify_managed_artifact(
     let locator = Path::new(&artifact.storage_locator);
     if locator.as_os_str().is_empty()
         || locator.is_absolute()
-        || locator.components().any(|component| !matches!(component, Component::Normal(_)))
+        || locator
+            .components()
+            .any(|component| !matches!(component, Component::Normal(_)))
     {
         bail!("Artifact storage locator must be a normalized relative path.");
     }
@@ -106,12 +108,12 @@ mod tests {
         fs::create_dir_all(root.join("voices")).unwrap();
         fs::write(root.join("voices/model.bin"), b"model-bytes").unwrap();
 
-        let resolved = verify_managed_artifact(
-            &root,
-            &artifact("voices/model.bin", b"model-bytes"),
-        )
-        .unwrap();
-        assert_eq!(resolved, root.canonicalize().unwrap().join("voices/model.bin"));
+        let resolved =
+            verify_managed_artifact(&root, &artifact("voices/model.bin", b"model-bytes")).unwrap();
+        assert_eq!(
+            resolved,
+            root.canonicalize().unwrap().join("voices/model.bin")
+        );
     }
 
     #[test]
@@ -122,10 +124,7 @@ mod tests {
         let parent = artifact("../outside.bin", b"x");
         assert!(verify_managed_artifact(&root, &parent).is_err());
 
-        let absolute = artifact(
-            &root.join("model.bin").to_string_lossy(),
-            b"x",
-        );
+        let absolute = artifact(&root.join("model.bin").to_string_lossy(), b"x");
         assert!(verify_managed_artifact(&root, &absolute).is_err());
     }
 
