@@ -137,6 +137,7 @@ def publish_batch(
         marker = staging / MANIFEST_NAME
         # Recover only publisher-owned temporary artifacts. A committed marker
         # is validated before it is discarded so corrupt state is never hidden.
+        recovered_metadata = False
         if marker.exists():
             existing_payload = json.loads(marker.read_text(encoding="utf-8"))
             existing_name = (
@@ -151,13 +152,16 @@ def publish_batch(
                 allow_batch_name_mismatch=True,
             )
             marker.unlink()
+            recovered_metadata = True
         for temporary in staging.glob(".complete-*.tmp"):
             temporary.unlink(missing_ok=True)
+            recovered_metadata = True
         pending = staging / ".complete-pending.tmp"
-        pending.unlink(missing_ok=True)
-        # Removing an old marker or interrupted temporary entry changes staging
-        # directory metadata; persist that recovery before preparing a new one.
-        if os.name != "nt":
+        if pending.exists():
+            pending.unlink()
+            recovered_metadata = True
+        # Persist directory-entry cleanup before preparing a replacement marker.
+        if recovered_metadata and os.name != "nt":
             from oneclick_cover.batch_contracts import _fsync_directory
             _fsync_directory(staging, _fsync)
 
