@@ -7,10 +7,7 @@
 use anyhow::{anyhow, bail, Context, Result};
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
-use std::{
-    path::Path,
-    sync::Mutex,
-};
+use std::{path::Path, sync::Mutex};
 
 use crate::contracts::{
     ConsentAttestation, ConsentStatus, ProvenanceStatus, VoiceProfile, VoiceProfileStatus,
@@ -34,7 +31,10 @@ impl VoiceProfileStore {
         let path = path.as_ref();
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent).with_context(|| {
-                format!("Cannot create voice-profile database directory: {}", parent.display())
+                format!(
+                    "Cannot create voice-profile database directory: {}",
+                    parent.display()
+                )
             })?;
         }
         let connection = Connection::open(path)
@@ -94,7 +94,9 @@ impl VoiceProfileStore {
         if version != STORE_SCHEMA_VERSION {
             bail!("Unsupported voice store schema version: {version}");
         }
-        Ok(Self { connection: Mutex::new(connection) })
+        Ok(Self {
+            connection: Mutex::new(connection),
+        })
     }
 
     /// Insert an immutable profile snapshot and its initial consent event atomically.
@@ -103,8 +105,7 @@ impl VoiceProfileStore {
         profile.validate()?;
         let snapshot = serde_json::to_string(profile)?;
         let mut connection = self.lock()?;
-        let transaction =
-            connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
 
         if let Some(parent_id) = &profile.derived_from_profile_id {
             let parent_exists: bool = transaction.query_row(
@@ -207,7 +208,10 @@ fn validate_attestation(attestation: &ConsentAttestation) -> Result<()> {
         || attestation.attested_by.trim().is_empty()
         || attestation.statement_version == 0
         || attestation.statement_sha256.len() != 64
-        || !attestation.statement_sha256.bytes().all(|byte| byte.is_ascii_hexdigit())
+        || !attestation
+            .statement_sha256
+            .bytes()
+            .all(|byte| byte.is_ascii_hexdigit())
     {
         bail!("Consent attestation is incomplete or has an invalid statement digest.");
     }
@@ -307,10 +311,15 @@ mod tests {
         revoked.status = ConsentStatus::Revoked;
         revoked.attestation_id = "consent_revoked".into();
         revoked.attested_at = Utc.with_ymd_and_hms(2026, 12, 8, 1, 0, 0).unwrap();
-        store.append_consent_event(&profile.profile_id, &revoked).unwrap();
+        store
+            .append_consent_event(&profile.profile_id, &revoked)
+            .unwrap();
 
         assert!(store.eligible_for_conversion(&profile.profile_id).is_err());
-        assert_eq!(store.get_profile(&profile.profile_id).unwrap(), Some(profile));
+        assert_eq!(
+            store.get_profile(&profile.profile_id).unwrap(),
+            Some(profile)
+        );
     }
 
     #[test]
@@ -332,9 +341,11 @@ mod tests {
         let profile = profile();
         store.insert_profile(&profile).unwrap();
         let connection = store.lock().unwrap();
-        assert!(connection.execute(
-            "DELETE FROM consent_events WHERE attestation_id = 'consent_initial'",
-            []
-        ).is_err());
+        assert!(connection
+            .execute(
+                "DELETE FROM consent_events WHERE attestation_id = 'consent_initial'",
+                []
+            )
+            .is_err());
     }
 }
