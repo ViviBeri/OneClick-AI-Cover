@@ -226,8 +226,10 @@ The initial Stage 6 implementation is in `voice_artifact_store.py`:
 - Publication writes a sibling scratch file, flushes and fsyncs it, then
   publishes on the same volume. POSIX uses atomic `os.replace` followed by
   directory fsync. Windows uses `MoveFileExW` with
-  `MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH`; this does not claim
-  POSIX directory-fsync semantics.
+  `MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH`, then opens the
+  published artifact and calls Win32 `FlushFileBuffers`. This does not claim
+  POSIX directory-fsync semantics or guarantee durability against every
+  storage-controller or hardware failure.
 - The final file's size and SHA-256 are checked after publication. Resolution
   rechecks the raw bytes and fails closed if the artifact is missing or changed.
 - Reference events have exactly `event_id`, `event_type`, `artifact_id`,
@@ -238,6 +240,13 @@ The initial Stage 6 implementation is in `voice_artifact_store.py`:
   event IDs are idempotent; conflicting IDs and invalid link/unlink transitions
   are rejected. Tombstoned, withdrawn and pending-deletion profiles do not
   contribute live references when their final profile states are supplied.
+
+Failure-injection tests cover scratch-file fsync and atomic-publication
+failures; both must leave no published artifact file and no reference event.
+The Windows publication path now explicitly flushes the published file with
+`FlushFileBuffers`. CI on Windows is still required to validate this path;
+passing unit tests do not establish power-loss guarantees for every filesystem
+or storage device.
 
 This boundary does not yet implement profile tombstones, the 7-day grace-period
 scheduler, legal/audit holds, closed-minimum erasure audit records, or physical
