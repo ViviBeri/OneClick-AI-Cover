@@ -421,8 +421,14 @@ impl VocalPerformanceDescriptor {
                 bail!("Onset times and confidence arrays must have equal lengths.");
             }
             let mut previous = -1.0_f64;
-            for (index, (time, confidence)) in data.times_seconds.iter().zip(&data.confidence).enumerate() {
-                if !time.is_finite() || *time < 0.0 || *time > self.duration_seconds || *time < previous {
+            for (index, (time, confidence)) in
+                data.times_seconds.iter().zip(&data.confidence).enumerate()
+            {
+                if !time.is_finite()
+                    || *time < 0.0
+                    || *time > self.duration_seconds
+                    || *time < previous
+                {
                     bail!("Onset time at index {index} is invalid or unsorted.");
                 }
                 if !confidence.is_finite() || !(0.0..=1.0).contains(confidence) {
@@ -432,19 +438,30 @@ impl VocalPerformanceDescriptor {
             }
         }
         if let Some(data) = &self.vibrato.data {
-            if !data.minimum_sustain_seconds.is_finite() || data.minimum_sustain_seconds <= 0.0
-                || !data.analysis_window_seconds.is_finite() || data.analysis_window_seconds <= 0.0 {
+            if !data.minimum_sustain_seconds.is_finite()
+                || data.minimum_sustain_seconds <= 0.0
+                || !data.analysis_window_seconds.is_finite()
+                || data.analysis_window_seconds <= 0.0
+            {
                 bail!("Vibrato analysis window and minimum sustain must be positive.");
             }
             let mut previous_end = 0.0_f64;
             for (index, segment) in data.segments.iter().enumerate() {
-                if !segment.start_seconds.is_finite() || !segment.end_seconds.is_finite()
-                    || segment.start_seconds < previous_end || segment.end_seconds <= segment.start_seconds
+                if !segment.start_seconds.is_finite()
+                    || !segment.end_seconds.is_finite()
+                    || segment.start_seconds < previous_end
+                    || segment.end_seconds <= segment.start_seconds
                     || segment.end_seconds > self.duration_seconds
-                    || !segment.rate_hz.is_finite() || segment.rate_hz <= 0.0
-                    || !segment.depth_cents_peak.is_finite() || segment.depth_cents_peak < 0.0
-                    || !segment.confidence.is_finite() || !(0.0..=1.0).contains(&segment.confidence) {
-                    bail!("Vibrato segment at index {index} is invalid or overlaps a prior segment.");
+                    || !segment.rate_hz.is_finite()
+                    || segment.rate_hz <= 0.0
+                    || !segment.depth_cents_peak.is_finite()
+                    || segment.depth_cents_peak < 0.0
+                    || !segment.confidence.is_finite()
+                    || !(0.0..=1.0).contains(&segment.confidence)
+                {
+                    bail!(
+                        "Vibrato segment at index {index} is invalid or overlaps a prior segment."
+                    );
                 }
                 previous_end = segment.end_seconds;
             }
@@ -452,9 +469,12 @@ impl VocalPerformanceDescriptor {
         if let Some(data) = &self.pause_map.data {
             let mut previous_end = 0.0_f64;
             for (index, interval) in data.intervals.iter().enumerate() {
-                if !interval.start_seconds.is_finite() || !interval.end_seconds.is_finite()
-                    || interval.start_seconds < previous_end || interval.end_seconds <= interval.start_seconds
-                    || interval.end_seconds > self.duration_seconds {
+                if !interval.start_seconds.is_finite()
+                    || !interval.end_seconds.is_finite()
+                    || interval.start_seconds < previous_end
+                    || interval.end_seconds <= interval.start_seconds
+                    || interval.end_seconds > self.duration_seconds
+                {
                     bail!("Pause interval at index {index} is invalid, overlapping, or unsorted.");
                 }
                 previous_end = interval.end_seconds;
@@ -463,10 +483,15 @@ impl VocalPerformanceDescriptor {
         if let Some(data) = &self.alignment.data {
             let mut previous_end = 0.0_f64;
             for (index, segment) in data.segments.iter().enumerate() {
-                if segment.token.trim().is_empty() || !segment.start_seconds.is_finite()
-                    || !segment.end_seconds.is_finite() || segment.start_seconds < previous_end
-                    || segment.end_seconds <= segment.start_seconds || segment.end_seconds > self.duration_seconds
-                    || !segment.confidence.is_finite() || !(0.0..=1.0).contains(&segment.confidence) {
+                if segment.token.trim().is_empty()
+                    || !segment.start_seconds.is_finite()
+                    || !segment.end_seconds.is_finite()
+                    || segment.start_seconds < previous_end
+                    || segment.end_seconds <= segment.start_seconds
+                    || segment.end_seconds > self.duration_seconds
+                    || !segment.confidence.is_finite()
+                    || !(0.0..=1.0).contains(&segment.confidence)
+                {
                     bail!("Alignment segment at index {index} is invalid or unsorted.");
                 }
                 previous_end = segment.end_seconds;
