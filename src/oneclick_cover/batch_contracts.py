@@ -166,8 +166,8 @@ def write_completion_manifest(
     return BatchManifest(batch_id, engine_identity, tuple(entries))
 
 
-def commit_completion_manifest(directory: Path) -> None:
-    """Promote a prepared manifest after the final destination check."""
+def commit_completion_manifest(directory: Path, _fsync=os.fsync) -> None:
+    """Promote and durably record the manifest entry in its staging directory."""
     root = Path(directory)
     pending = root / ".complete-pending.tmp"
     marker = root / MANIFEST_NAME
@@ -176,11 +176,13 @@ def commit_completion_manifest(directory: Path) -> None:
     if not pending.is_file():
         raise FileNotFoundError(f"Prepared completion manifest is missing: {pending}")
     os.replace(pending, marker)
+    _fsync_directory(root, _fsync)
 
 
 def read_completion_manifest(
     directory: Path, *, expected_engine_identity: str,
     expected_batch_name: str | None = None,
+    allow_batch_name_mismatch: bool = False,
 ) -> BatchManifest:
     """Validate JCS manifests: v1 is post-PR #59; pre-JCS json.dumps manifests are corrupt.
 
@@ -220,7 +222,15 @@ def read_completion_manifest(
     if not isinstance(batch_id, str) or not batch_id:
         raise ManifestParseError("Completion manifest batch_id is invalid.")
     required_batch_name = expected_batch_name if expected_batch_name is not None else root.name
-    if version == 2 and (not isinstance(batch_name, str) or batch_name != required_batch_name):
+    if version == 2 and (
+        not isinstance(batch_name, str)
+        or not batch_name
+        or Path(batch_name).name != batch_name
+        or (
+            not allow_batch_name_mismatch
+            and batch_name != required_batch_name
+        )
+    ):
         raise BatchNameMismatch("Completion manifest batch_name does not match its containing directory.")
     if version == 1 and batch_name is not None:
         raise ManifestParseError("Version 1 completion manifests must not contain batch_name.")
