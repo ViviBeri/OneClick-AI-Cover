@@ -214,3 +214,32 @@ without a BOM and must round-trip byte-identically. Rejection is read-only:
 the deserializer does not modify the caller's bytes. Filesystem persistence,
 atomic file replacement, backup policy and concurrent writers are not part of
 this stage; those require a separately specified storage contract.
+
+
+### 7.4 Stage 6 artifact-store implementation boundary
+
+The initial Stage 6 implementation is in `voice_artifact_store.py`:
+
+- Raw artifact identity is `sha256:<lowercase-hex>`; files are stored under
+  `objects/sha256/<first-two-hex>/<digest>`. Existing content is verified
+  before an idempotent put returns its address.
+- Publication writes a sibling scratch file, flushes and fsyncs it, then
+  publishes on the same volume. POSIX uses atomic `os.replace` followed by
+  directory fsync. Windows uses `MoveFileExW` with
+  `MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH`; this does not claim
+  POSIX directory-fsync semantics.
+- The final file's size and SHA-256 are checked after publication. Resolution
+  rechecks the raw bytes and fails closed if the artifact is missing or changed.
+- Reference events have exactly `event_id`, `event_type`, `artifact_id`,
+  `profile_id` and integer `timestamp_ms`. Event types are `link` and
+  `unlink`. The JSONL log is append-only; appends are protected by an OS-level
+  cross-process lock and fsynced before returning.
+- Reference state is derived by deterministic folding. Identical duplicate
+  event IDs are idempotent; conflicting IDs and invalid link/unlink transitions
+  are rejected. Tombstoned, withdrawn and pending-deletion profiles do not
+  contribute live references when their final profile states are supplied.
+
+This boundary does not yet implement profile tombstones, the 7-day grace-period
+scheduler, legal/audit holds, closed-minimum erasure audit records, or physical
+orphan sweeping. Those governance-critical deletion operations must not be
+simulated by deleting files merely because a reference fold returns zero.
