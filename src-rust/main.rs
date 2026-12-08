@@ -12,9 +12,9 @@ use jobs::JobStore;
 use rand::{distributions::Alphanumeric, Rng};
 use serde::{Deserialize, Serialize};
 use std::{
+    collections::HashMap,
     env,
     net::SocketAddr,
-    collections::HashMap,
     path::{Path, PathBuf},
     process::Stdio,
     sync::{Arc, Mutex},
@@ -409,7 +409,9 @@ async fn create_job(
     if let Ok(mut active) = cancellations.lock() {
         active.insert(job_id.clone(), cancel_tx);
     } else {
-        let _ = state.jobs.fail(&job_id, "Cancellation registry is unavailable.");
+        let _ = state
+            .jobs
+            .fail(&job_id, "Cancellation registry is unavailable.");
         let _ = fs::remove_file(&song_path).await;
         return (
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -509,7 +511,8 @@ async fn create_job(
                 }
             }
             Ok((status, _stdout, _stderr)) => {
-                if matches!(jobs.get(&job_id), Ok(Some(job)) if job.status == jobs::JobStatus::Cancelled) {
+                if matches!(jobs.get(&job_id), Ok(Some(job)) if job.status == jobs::JobStatus::Cancelled)
+                {
                     // The cancellation request already persisted the terminal state.
                 } else {
                     let message = format!("Inference process exited with status {status}.");
