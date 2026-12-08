@@ -49,6 +49,39 @@ def test_put_bytes_rejects_empty_and_non_bytes(tmp_path):
         store.put_bytes("not bytes")
 
 
+def test_scratch_fsync_failure_does_not_publish_artifact_or_reference(tmp_path, monkeypatch):
+    import oneclick_cover.voice_artifact_store as artifact_store
+
+    store = VoiceArtifactStore(tmp_path / "store")
+
+    def fail_fsync(_descriptor):
+        raise OSError("injected fsync failure")
+
+    monkeypatch.setattr(artifact_store.os, "fsync", fail_fsync)
+    with pytest.raises(OSError, match="injected fsync failure"):
+        store.put_bytes(b"must not publish")
+    assert not list(store.object_root.rglob("*"))
+    assert store.read_reference_events() == ()
+
+
+def test_atomic_replace_failure_does_not_publish_artifact_or_reference(tmp_path, monkeypatch):
+    import oneclick_cover.voice_artifact_store as artifact_store
+
+    store = VoiceArtifactStore(tmp_path / "store")
+
+    def fail_replace(_source, _destination):
+        raise OSError("injected replace failure")
+
+    if artifact_store.os.name == "nt":
+        monkeypatch.setattr(artifact_store, "_publish_windows", fail_replace)
+    else:
+        monkeypatch.setattr(artifact_store.os, "replace", fail_replace)
+    with pytest.raises(OSError, match="injected replace failure"):
+        store.put_bytes(b"must not publish")
+    assert not list(store.object_root.rglob("*"))
+    assert store.read_reference_events() == ()
+
+
 def test_resolve_rejects_modified_content(tmp_path):
     store = VoiceArtifactStore(tmp_path / "store")
     published = store.put_bytes(b"original")
