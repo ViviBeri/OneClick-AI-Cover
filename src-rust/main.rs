@@ -355,10 +355,10 @@ async fn create_job(
         )
             .into_response();
     };
-    let profile = match state.voice_profiles.eligible_for_conversion_with_artifacts(
-        &profile_id,
-        state.root.join("models/voices"),
-    ) {
+    let profile = match state
+        .voice_profiles
+        .eligible_for_conversion_with_artifacts(&profile_id, state.root.join("models/voices"))
+    {
         Ok(profile) => profile,
         Err(error) => {
             return (
