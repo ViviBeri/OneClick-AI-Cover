@@ -9,6 +9,7 @@ use axum::{
     Json, Router,
 };
 use jobs::JobStore;
+use oneclick_cover_core::{contracts::VoiceProfileMode, voice_store::VoiceProfileStore};
 use rand::{distributions::Alphanumeric, Rng};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -34,6 +35,7 @@ struct AppState {
     token: Arc<String>,
     root: PathBuf,
     jobs: Arc<JobStore>,
+    voice_profiles: Arc<VoiceProfileStore>,
     cancellations: Arc<Mutex<HashMap<String, oneshot::Sender<()>>>>,
 }
 
@@ -86,10 +88,14 @@ async fn main() -> Result<()> {
     }
 
     let jobs = Arc::new(JobStore::open(root.join("data/jobs.sqlite3"))?);
+    let voice_profiles = Arc::new(VoiceProfileStore::open(
+        root.join("data/voice_profiles.sqlite3"),
+    )?);
     let state = AppState {
         token: Arc::new(token),
         root,
         jobs,
+        voice_profiles,
         cancellations: Arc::new(Mutex::new(HashMap::new())),
     };
     let app = Router::new()
@@ -265,7 +271,7 @@ async fn create_job(
     }
 
     let mut song_name: Option<String> = None;
-    let mut model_name: Option<String> = None;
+    let mut profile_id: Option<String> = None;
     let mut format = "WAV".to_string();
     let mut pitch = 0_i32;
     let mut rights_confirmed = false;
@@ -299,7 +305,7 @@ async fn create_job(
                     }
                 }
             }
-            "model" => model_name = field.text().await.ok(),
+            "profile_id" => profile_id = field.text().await.ok(),
             "format" => {
                 if let Ok(value) = field.text().await {
                     format = value;
@@ -342,26 +348,64 @@ async fn create_job(
     let Some(song_name) = song_name else {
         return (StatusCode::BAD_REQUEST, "Song upload is required").into_response();
     };
-    let Some(model_name) = model_name else {
-        return (StatusCode::BAD_REQUEST, "Voice model is required").into_response();
-    };
-    if Path::new(&model_name)
-        .file_name()
-        .and_then(|value| value.to_str())
-        != Some(model_name.as_str())
-        || !model_name.to_lowercase().ends_with(".pth")
-    {
+    let Some(profile_id) = profile_id else {
         return (
-            StatusCode::BAD_REQUEST,
-            "Model must be an existing .pth filename",
+            StatusCode::FORBIDDEN,
+            "A verified voice profile ID is required; legacy model-filename requests are disabled.",
+        )
+            .into_response();
+    };
+    let profile = match state.voice_profiles.eligible_for_conversion_with_artifacts(
+        &profile_id,
+        state.root.join("models/voices"),
+    ) {
+        Ok(profile) => profile,
+        Err(error) => {
+            return (
+                StatusCode::FORBIDDEN,
+                format!("Voice profile is not eligible for conversion: {error}"),
+            )
+                .into_response()
+        }
+    };
+    if profile.mode != VoiceProfileMode::Imported {
+        return (
+            StatusCode::NOT_IMPLEMENTED,
+            "This inference bridge currently supports imported RVC profiles only.",
         )
             .into_response();
     }
-
-    let model_dir = state.root.join("models/voices");
-    let model_path = match fs::canonicalize(model_dir.join(&model_name)).await {
-        Ok(path) if path.starts_with(&model_dir) && path.is_file() => path,
-        _ => return (StatusCode::NOT_FOUND, "Voice model was not found").into_response(),
+    let checkpoint_artifacts: Vec<_> = profile
+        .artifacts
+        .iter()
+        .filter(|artifact| artifact.role == "voice_checkpoint")
+        .collect();
+    if checkpoint_artifacts.len() != 1 {
+        return (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "Imported profile must reference exactly one voice_checkpoint artifact.",
+        )
+            .into_response();
+    }
+    let model_path = match oneclick_cover_core::artifacts::verify_managed_artifact(
+        state.root.join("models/voices"),
+        checkpoint_artifacts[0],
+    ) {
+        Ok(path) if path.extension().and_then(|value| value.to_str()) == Some("pth") => path,
+        Ok(_) => {
+            return (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "Imported voice checkpoint must use the .pth format.",
+            )
+                .into_response()
+        }
+        Err(error) => {
+            return (
+                StatusCode::FORBIDDEN,
+                format!("Voice checkpoint integrity verification failed: {error}"),
+            )
+                .into_response()
+        }
     };
 
     let upload_dir = state.root.join("uploads");
