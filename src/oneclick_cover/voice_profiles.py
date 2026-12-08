@@ -13,7 +13,9 @@ from typing import Any
 
 from .canonicalization import canonicalize, hash_canonical
 
-VOICE_PROFILE_SCHEMA_VERSION = 1
+CURRENT_SCHEMA_VERSION = 1
+MIN_SUPPORTED_SCHEMA_VERSION = 1
+VOICE_PROFILE_SCHEMA_VERSION = CURRENT_SCHEMA_VERSION
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 _ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$")
 _NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
@@ -290,14 +292,123 @@ def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     return result
 
 
+def _skip_json_value(source: str, start: int) -> int:
+    """Skip one JSON value lexically without constructing its Python object."""
+    index = start
+    while index < len(source) and source[index].isspace():
+        index += 1
+    if index >= len(source):
+        raise json.JSONDecodeError("Expected JSON value", source, index)
+    if source[index] == '"':
+        _, end = json.JSONDecoder().raw_decode(source, index)
+        return end
+    if source[index] in "[{":
+        opening = source[index]
+        closing = "]" if opening == "[" else "}"
+        stack = [closing]
+        index += 1
+        in_string = False
+        escaped = False
+        while index < len(source) and stack:
+            char = source[index]
+            if in_string:
+                if escaped:
+                    escaped = False
+                elif char == "\\\\":
+                    escaped = True
+                elif char == '"':
+                    in_string = False
+            elif char == '"':
+                in_string = True
+            elif char == "[":
+                stack.append("]")
+            elif char == "{":
+                stack.append("}")
+            elif char in "]}":
+                if not stack or char != stack[-1]:
+                    raise json.JSONDecodeError("Mismatched JSON delimiter", source, index)
+                stack.pop()
+            index += 1
+        if stack or in_string:
+            raise json.JSONDecodeError("Unterminated JSON value", source, index)
+        return index
+    while index < len(source) and source[index] not in ",}":
+        index += 1
+    return index
+
+
+def _probe_schema_version(source: str) -> int:
+    """Read only the top-level schema_version before decoding the full record."""
+    decoder = json.JSONDecoder()
+    index = 0
+    while index < len(source) and source[index].isspace():
+        index += 1
+    if index >= len(source) or source[index] != "{":
+        raise VoiceProfileValidationError("VoiceProfile JSON root must be an object.")
+    index += 1
+    found = False
+    version: Any = None
+    while index < len(source):
+        while index < len(source) and (source[index].isspace() or source[index] == ","):
+            index += 1
+        if index < len(source) and source[index] == "}":
+            break
+        try:
+            key, key_end = decoder.raw_decode(source, index)
+        except json.JSONDecodeError as exc:
+            raise VoiceProfileValidationError(f"VoiceProfile JSON is invalid: {exc}") from exc
+        if not isinstance(key, str):
+            raise VoiceProfileValidationError("VoiceProfile JSON object keys must be strings.")
+        index = key_end
+        while index < len(source) and source[index].isspace():
+            index += 1
+        if index >= len(source) or source[index] != ":":
+            raise VoiceProfileValidationError("VoiceProfile JSON is missing a field separator.")
+        index += 1
+        while index < len(source) and source[index].isspace():
+            index += 1
+        if key == "schema_version":
+            if found:
+                raise VoiceProfileValidationError("VoiceProfile JSON contains duplicate schema_version fields.")
+            found = True
+            try:
+                version, index = decoder.raw_decode(source, index)
+            except json.JSONDecodeError as exc:
+                raise UnsupportedSchemaVersionError("VoiceProfile schema_version is invalid.") from exc
+        else:
+            try:
+                index = _skip_json_value(source, index)
+            except json.JSONDecodeError as exc:
+                raise VoiceProfileValidationError(f"VoiceProfile JSON is invalid: {exc}") from exc
+        while index < len(source) and source[index].isspace():
+            index += 1
+        if index < len(source) and source[index] not in ",}":
+            raise VoiceProfileValidationError("VoiceProfile JSON has an invalid field separator.")
+
+    if not found:
+        raise UnsupportedSchemaVersionError("VoiceProfile schema_version is missing.")
+    if isinstance(version, bool) or not isinstance(version, int):
+        raise UnsupportedSchemaVersionError("VoiceProfile schema_version must be a genuine integer.")
+    if version < MIN_SUPPORTED_SCHEMA_VERSION or version > CURRENT_SCHEMA_VERSION:
+        raise UnsupportedSchemaVersionError(
+            f"Unsupported VoiceProfile schema_version: {version}; supported range is "
+            f"{MIN_SUPPORTED_SCHEMA_VERSION}..{CURRENT_SCHEMA_VERSION}."
+        )
+    return version
+
+
 def deserialize_voice_profile(data: bytes | str) -> dict[str, Any]:
-    """Parse and validate a persisted JSON VoiceProfile without mutating its bytes."""
+    """Probe schema version first, then parse and validate a persisted snapshot."""
     if not isinstance(data, (bytes, str)):
         raise VoiceProfileValidationError("VoiceProfile JSON input must be bytes or a string.")
     try:
         decoded = data.decode("utf-8") if isinstance(data, bytes) else data
+    except UnicodeDecodeError as exc:
+        raise VoiceProfileValidationError(f"VoiceProfile JSON is not UTF-8: {exc}") from exc
+    _probe_schema_version(decoded)
+    try:
         parsed = json.loads(decoded, object_pairs_hook=_unique_object)
-    except (UnicodeDecodeError, json.JSONDecodeError, _DuplicateJSONKeyError) as exc:
+    except (json.JSONDecodeError, _DuplicateJSONKeyError) as exc:
         raise VoiceProfileValidationError(f"VoiceProfile JSON is invalid: {exc}") from exc
     return validate_voice_profile(parsed)
 
