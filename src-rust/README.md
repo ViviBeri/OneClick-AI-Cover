@@ -24,7 +24,7 @@ cargo run
 ## API
 
 - `GET /health` — authenticated service health.
-- `POST /jobs` — multipart cover request; accepts `song`, `model`, `format`, `pitch`, `rights_confirmed`, and `trust_confirmed`.
+- `POST /jobs` — multipart cover request; accepts `song`, `profile_id`, `format`, `pitch`, `rights_confirmed`, and `trust_confirmed`. Legacy `model` filename requests are rejected.
 - `GET /jobs` — authenticated job history.
 - `GET /jobs/:id` — authenticated job detail.
 - `POST /jobs/:id/progress` — authenticated progress update with JSON fields `progress` (0.0–1.0) and `message`; accepted only while running.
@@ -38,8 +38,12 @@ The shared Rust library exposes `canonicalization::canonicalize`, `hash_canonica
 
 ## SQLite job history
 
-The Rust service stores metadata at `data/jobs.sqlite3`. SQLite `user_version` is set to schema version `1`; legacy version-0 databases are adopted without dropping the existing `jobs` table, and unknown future versions are rejected. It does not store audio or model bytes in SQLite. On startup, jobs left queued or running are marked failed with an interruption message; they are not resumed automatically. Completed jobs must point to an existing, non-empty output file.
+The Rust service stores job metadata at `data/jobs.sqlite3` and immutable voice-profile snapshots plus append-only consent events at `data/voice_profiles.sqlite3`. SQLite `user_version` is set to schema version `1`; legacy version-0 databases are adopted without dropping the existing `jobs` table, and unknown future versions are rejected. It does not store audio or model bytes in SQLite. On startup, jobs left queued or running are marked failed with an interruption message; they are not resumed automatically. Completed jobs must point to an existing, non-empty output file.
 
-## Migration gates
+## Voice-profile conversion gate
+
+The conversion endpoint now requires a `profile_id`; legacy model-filename requests are rejected. Before launching inference, Rust checks the profile's readiness, provenance, latest authoritative consent event, and every managed artifact's path, size, and SHA-256. The profile must be in `imported` mode and contain exactly one `voice_checkpoint` artifact with a `.pth` extension. The explicit per-request rights and checkpoint-trust acknowledgements remain required as additional checks.
+
+The profile database is initialized automatically, but this API revision does not yet expose profile import or consent-management endpoints. Until a trusted profile-provisioning flow is implemented, profiles must be provisioned through a trusted local integration; unknown, unverified, revoked, missing, or tampered profiles fail closed. This deliberately means legacy UI requests cannot use the Rust conversion endpoint yet.
 
 Do not remove the Python compatibility runtime until Demucs and RVC have equivalent verified adapters and the authorized-audio acceptance workflow passes. A Rust wrapper does not make an untrusted Python or `.pth` checkpoint safe.
