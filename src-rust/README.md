@@ -30,7 +30,7 @@ cargo run
 - `POST /jobs/:id/progress` — authenticated progress update with JSON fields `progress` (0.0–1.0) and `message`; accepted only while running.
 - `DELETE /jobs/:id` — cancel a queued job or request termination of an active compatibility process; terminal jobs cannot be cancelled.
 
-`POST /jobs` returns `202 Accepted` with a persistent job ID while inference runs in a Tokio task. The worker captures process output, persists completion/failure, and removes its temporary upload. `DELETE /jobs/:id` signals an active worker and terminates the direct Python child process. This does not guarantee termination of descendant processes spawned by Python on every platform. The progress endpoint remains an administrative state update; the Python bridge does not yet publish live inference progress.
+`POST /jobs` returns `202 Accepted` with a persistent job ID while inference runs in a Tokio task. The worker captures process output, persists completion/failure, and removes its temporary upload. `DELETE /jobs/:id` signals an active worker and terminates the direct Python child process. This does not guarantee termination of descendant processes spawned by Python on every platform. The Python bridge emits progress lines from the pipeline; the Rust worker parses valid percentage/message records and persists them while the process runs. The progress endpoint remains available for authenticated administrative updates.
 
 ## Canonical JSON contract
 
