@@ -250,3 +250,4 @@ def test_manifest_writer_and_reader_use_shared_canonicalizer(monkeypatch, tmp_pa
     assert canonical_calls[1] == written_payload_bytes
     assert canonical_calls[0] == canonical_calls[2]
     assert hashlib.sha256(canonical_calls[2]).hexdigest() == original_self_hash
+
