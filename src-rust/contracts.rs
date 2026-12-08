@@ -671,6 +671,43 @@ mod tests {
     }
 
     #[test]
+    fn rejects_unsorted_onsets_and_invalid_vibrato_segments() {
+        let mut value = descriptor();
+        value.onsets.data.as_mut().unwrap().times_seconds = vec![0.02, 0.01];
+        assert!(value.validate().is_err());
+
+        let mut value = descriptor();
+        value.vibrato.data.as_mut().unwrap().segments = vec![VibratoSegment {
+            start_seconds: 0.01,
+            end_seconds: 0.02,
+            rate_hz: 5.0,
+            depth_cents_peak: 20.0,
+            confidence: 1.1,
+        }];
+        assert!(value.validate().is_err());
+    }
+
+    #[test]
+    fn rejects_failed_separation_gate_and_overlapping_pauses() {
+        let mut value = descriptor();
+        value.separation.quality_gate = "failed".into();
+        assert!(value.validate().is_err());
+
+        let mut value = descriptor();
+        value.pause_map.data.as_mut().unwrap().intervals = vec![
+            PauseInterval {
+                start_seconds: 0.0,
+                end_seconds: 0.02,
+            },
+            PauseInterval {
+                start_seconds: 0.01,
+                end_seconds: 0.03,
+            },
+        ];
+        assert!(value.validate().is_err());
+    }
+
+    #[test]
     fn rejects_invalid_f0_confidence_and_noncentered_grid() {
         let mut value = descriptor();
         value.f0.data.as_mut().unwrap().voicing_confidence[1] = 1.2;
