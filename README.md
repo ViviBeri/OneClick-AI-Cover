@@ -13,7 +13,7 @@
   <img src="https://img.shields.io/badge/license-MIT-22c55e" alt="MIT License"/>
 </p>
 
-> **Project status: active integration build (2026-12-03).** The current PR #61 branch passes the full automated suite on Python 3.11 and 3.12 (221 tests per version), 23 named batch-contract tests per version, and Windows checks on Python 3.11 and 3.12. PR #61 is still open, so these results are branch evidence, not a claim that the changes are already on `main`. A clean-machine installation and a complete real RVC conversion with an authorized checkpoint remain unverified. The 3D-style banner is decorative project artwork; the application itself is a local Gradio interface.
+> **Project status: active integration build (2026-12-08).** PR #61 head `da960255` passes Tests #602 on Python 3.11 and 3.12, including the cross-version canonical-byte comparison, and Windows Checks #600 on both Python versions. All five formal inline review threads are resolved; PR #61 remains open and unmerged, so these results are branch evidence, not a claim that the changes are already on `main`. The transactional publication boundary is implemented, but cancellation, per-track progress, full batch inference integration, and user-facing multi-song orchestration remain pending. A clean-machine installation and a complete real RVC conversion with an authorized checkpoint remain unverified. The 3D-style banner is decorative project artwork; the application itself is a local Gradio interface.
 
 ---
 
@@ -33,7 +33,7 @@ This is a transparent, unweighted checklist ratio—not a claim that the product
 
 ### Current delivery status
 
-- **PR #61 — transactional batch publication:** implementation and regression tests are committed; Python 3.11/3.12 and Windows CI are green. Awaiting review/merge. It does not implement cancellation runtime, per-track progress, or multi-song UI.
+- **PR #61 — transactional batch publication:** implementation, retry regression coverage, and all five formal inline review-thread resolutions are committed; Tests #602 and Windows Checks #600 pass on Python 3.11/3.12. Awaiting maintainer approval and merge. It does not implement cancellation runtime, per-track progress, full batch inference integration, or multi-song UI.
 - **PR #55 / Issue #54 — browser broker:** still draft. Broker primitives exist on that branch, but Gradio's Windows Python 3.11 browser smoke test still fails with the UI stuck on `Loading...`. Browser upload and UI wiring are not complete.
 - **Issue #60 — canonicalizer identity:** application configuration-hash integration remains pending.
 - **Manual acceptance:** clean Windows installation (Issue #1) and a real authorized end-to-end RVC conversion (Issue #3) remain open. Managed FFmpeg MP3 verification (Issue #2) is closed.
@@ -234,7 +234,7 @@ This remains an advanced, partly manual workflow. The [voice-training guide](doc
 
 **M2.2a — RVC batch inference foundation:** reuse one pinned RVC model load across an explicit batch of vocal tracks. This is a sub-milestone of M2, not a parallel R1 track. User-facing multi-song orchestration is gated on transactional publication (same-filesystem staging and a final completion manifest), no-overwrite behavior, stale-stage cleanup, per-track progress, process-tree cancellation, and real multi-song Windows listening review.
 
-**Current status:** PR #61 implements the transactional publication boundary, JCS manifest v2 with JCS-era v1 compatibility, retry-safe publication, lifecycle-lock contract, and regression/race/durability tests. Its Python 3.11/3.12 and Windows CI is green; it is awaiting review/merge. This closes only the publication-boundary foundation—not cancellation, per-track progress, full batch inference, or user-facing multi-song orchestration.
+**Current status:** PR #61 implements the transactional publication boundary, JCS manifest v2 with JCS-era v1 compatibility, retry-safe publication, lifecycle-lock contract, and regression/race/durability tests. Tests #602 and Windows Checks #600 pass on Python 3.11/3.12, and all five formal inline review threads are resolved. PR #61 remains open pending maintainer approval and merge. This closes only the publication-boundary foundation—not cancellation, per-track progress, full batch inference, or user-facing multi-song orchestration.
 
 - [ ] Evaluate short-reference conversion candidates against the M1 harness using the same fixed source set and metrics
 - [ ] Wire standard RVC inference through VoiceProfile(mode=trained|imported)
