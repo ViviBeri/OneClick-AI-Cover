@@ -188,3 +188,29 @@ This stage does not define re-consent after revocation, persistence format,
 concurrent append semantics, tombstone records, grace-period scheduling, or
 physical artifact deletion. Those remain later implementation work and must
 not be inferred from this in-memory fold.
+
+
+### 7.3 Persisted snapshot schema floor
+
+The Stage 5 persistence boundary is the canonical byte serializer and strict
+snapshot deserializer in `voice_profiles.py`. The deserializer performs a
+top-level `schema_version` probe before constructing the full record. It
+rejects missing, boolean, non-integer, zero/negative, and newer versions with
+`UnsupportedSchemaVersionError`. Duplicate top-level version fields are
+rejected during the probe; duplicate keys at any nesting depth are rejected
+during full JSON decoding.
+
+The current reader constants are
+`MIN_SUPPORTED_SCHEMA_VERSION = 1` and
+`CURRENT_SCHEMA_VERSION = 1`. No older version is currently supported, so
+there is no migration to run yet. Future migrations must be registered as an
+explicit forward-only chain from a supported older version to the current
+version. A migration must validate its input version, produce the next version
+only, and validate the resulting snapshot before it can be returned. Never
+downgrade, partially load, or rewrite an unsupported payload.
+
+A valid current-version snapshot serializes to RFC 8785 canonical UTF-8 bytes
+without a BOM and must round-trip byte-identically. Rejection is read-only:
+the deserializer does not modify the caller's bytes. Filesystem persistence,
+atomic file replacement, backup policy and concurrent writers are not part of
+this stage; those require a separately specified storage contract.
