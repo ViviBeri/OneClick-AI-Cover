@@ -6,11 +6,14 @@ ancestors can remain as audit edges without retaining their profile payload.
 """
 from __future__ import annotations
 
+import re
 from collections import defaultdict
 from collections.abc import Iterable, Mapping
 from typing import Any
 
 from .canonicalization import canonicalize
+
+_PROFILE_ID_RE = re.compile(r"^vp_[A-Za-z0-9_-]{1,124}$")
 
 
 class VoiceLineageError(ValueError):
@@ -18,7 +21,7 @@ class VoiceLineageError(ValueError):
 
 
 def _profile_id(value: Any, context: str) -> str:
-    if not isinstance(value, str) or not value.startswith("vp_") or len(value) > 128:
+    if not isinstance(value, str) or _PROFILE_ID_RE.fullmatch(value) is None:
         raise VoiceLineageError(f"{context} must be a valid VoiceProfile identifier.")
     return value
 
@@ -71,10 +74,10 @@ def validate_lineage(profiles: Iterable[Mapping[str, Any]]) -> tuple[str, ...]:
 def find_duplicate_profiles(profiles: Iterable[Mapping[str, Any]]) -> tuple[tuple[str, ...], ...]:
     """Return deterministic duplicate groups without mutating or merging profiles.
 
-    Duplicate identity is defined by the implementation decision: the same
-    sorted artifact SHA-256 set, canonical engine identity, and consent
-    statement SHA-256. Groups contain sorted profile IDs and are sorted by
-    their first ID. Missing identity fields fail closed.
+    Duplicate identity is defined by the same sorted artifact SHA-256 set,
+    canonical engine identity, and consent statement SHA-256. Groups contain
+    sorted profile IDs and are sorted by their first ID. Missing identity
+    fields fail closed.
     """
     groups: dict[bytes, list[str]] = defaultdict(list)
     seen_ids: set[str] = set()
