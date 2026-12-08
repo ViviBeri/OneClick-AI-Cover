@@ -13,7 +13,7 @@
   <img src="https://img.shields.io/badge/license-MIT-22c55e" alt="MIT License"/>
 </p>
 
-> **Project status: integration build.** The current `main` branch passes its Linux test suite and Windows smoke checks on Python 3.11 and 3.12. Real Demucs inference, pinned RVC asset verification, headless Gradio startup, and browser callback checks are included in Windows CI. A clean-machine installation and a complete real RVC conversion with an authorized checkpoint are still pending. The 3D-style banner is decorative project artwork; the application itself is a local Gradio interface.
+> **Project status: integration build; Rust migration in draft.** The supported launch path remains the local Windows Gradio/Python application. A separate Rust application core is under development in [draft PR #68](https://github.com/ViviBeri/OneClick-AI-Cover/pull/68). Rust formatting, Clippy, and unit tests have passed on Linux and Windows for the migration branch; the existing Windows smoke workflow also passed on the latest checked migration commit. A clean-machine installation and complete real RVC conversion with an authorized checkpoint remain unverified. The 3D banner is documentation artwork, not the application interface.
 
 ---
 
@@ -69,13 +69,15 @@ See the [VoiceProfile and VocalPerformanceDescriptor contracts](docs/ENGINE_CONT
 - **Local job API:** the authenticated loopback API exposes job creation, status, queued cancellation, and result retrieval for trusted local integrations. A separate browser client is not connected yet.
 - **Audio input:** MP3, WAV and FLAC are supported by the input flow.
 - **Vocal separation:** Demucs is used to create vocal and instrumental tracks.
-- **Dual voice input:** beginners can provide a short voice reference when a compatible reference-conditioned backend is available; advanced users can train or import a dedicated compatible voice model. Standard RVC inference still requires a trained checkpoint.\n- **Performance analysis:** analyse the original vocal's pitch, timing, vibrato, bends, dynamics, and phrasing where supported; use these measurements for conversion guidance and output checks.\n- **Voice conversion:** convert the original vocal performance into the selected target voice. Exact preservation depends on backend capability and must be validated.
+- **Dual voice input:** beginners can provide a short voice reference when a compatible reference-conditioned backend is available; advanced users can train or import a dedicated compatible voice model. Standard RVC inference still requires a trained checkpoint.
+- **Performance analysis:** analyse the original vocal's pitch, timing, vibrato, bends, dynamics, and phrasing where supported; use these measurements for conversion guidance and output checks.
+- **Voice conversion:** convert the original vocal performance into the selected target voice. Exact preservation depends on backend capability and must be validated.
 - **Audio mixing:** converted vocals are sample-rate matched and mixed with the instrumental.
 - **Export:** WAV output, with optional MP3 export through FFmpeg.
 - **Voice utilities:** import an inference-ready `.pth` model, optionally import its matching RVC `.index` retrieval file, configure index strength, and prepare voice recordings as mono WAV files. Model import and generation are guarded by explicit checkpoint-trust confirmation.
 - **Experimental training access:** prepare personal recordings locally, receive a basic duration/loudness/clipping report and a private WAV hash/metadata manifest, then launch the upstream RVC training interface. Training orchestration is not yet one-click. Follow the [personal voice training guide](docs/VOICE_TRAINING_QUICKSTART.md) and [voice input/performance-preservation specification](docs/VOICE_PERFORMANCE_PRESERVATION.md).
 
-## Quick start (Windows)
+## Quick start (Windows — current Gradio application)
 
 1. Download the repository as a ZIP and extract it to a folder you can write to.
 2. Connect to the internet and run `install.bat`.
@@ -84,7 +86,7 @@ See the [VoiceProfile and VocalPerformanceDescriptor contracts](docs/ENGINE_CONT
 5. Add an inference-ready RVC voice model you are authorized to use under `models/voices/`.
 6. Select an input song and model, choose WAV or MP3, and click **Generate cover**.
 
-Python does not need to be installed manually. Keep the complete terminal output if installation fails; see [Troubleshooting](docs/troubleshooting.md).
+Python does not need to be installed manually for the standard installer: it provisions managed environments. The Rust migration does not remove this requirement yet. Keep the complete terminal output if installation fails; see [Troubleshooting](docs/troubleshooting.md).
 
 ## Produce your first real cover
 
@@ -96,16 +98,16 @@ The original song supplies the performance reference; the user's voice recording
 
 See the [local-first architecture](docs/WEB_HYBRID_ARCHITECTURE.md) and [voice performance specification](docs/VOICE_PERFORMANCE_PRESERVATION.md).
 
-The main interface is in `app.py`. Application modules live in `src/oneclick_cover/`; the RVC adapter and Demucs runner are under `scripts/`. Automated regression tests are in `tests/`. The animated README artwork is built from `readme-hero.svg` and `readme-pipeline-3d.svg`. Both are lightweight SVG assets and are **not runtime dependencies**. The app itself remains a Gradio interface; the 3D artwork is documentation only, not a 3D application UI.
+The current studio interface is in `app.py`. Python application modules live in `src/oneclick_cover/`; the RVC adapter and Demucs runner are under `scripts/`. The experimental Rust API host lives in `src-rust/main.rs`, its SQLite state machine in `src-rust/jobs.rs`, and the shared RFC 8785 library in `src-rust/canonicalization.rs`. Automated regression tests are in `tests/` and Rust module tests. The animated README artwork is built from `readme-hero.svg` and `readme-pipeline-3d.svg`. Both are lightweight SVG assets and are **not runtime dependencies**. The app itself remains a Gradio interface; the 3D artwork is documentation only, not a 3D application UI.
 
 ## Verification status
 
 | Area | Current status | Evidence / next step |
 |---|---|---|
-| Source checks and automated regression tests | **Passed on current main** | [Tests run #42655809246](https://github.com/ViviBeri/OneClick-AI-Cover/actions/runs/42655809246) — Python 3.11 and 3.12. |
-| Windows dependency/import and startup checks | **Passed on current main** | [Windows Checks run #42655809194](https://github.com/ViviBeri/OneClick-AI-Cover/actions/runs/42655809194) — Python 3.11 and 3.12. |
+| Source checks and automated regression tests | **Previously passed on main** | [Tests run #42655809246](https://github.com/ViviBeri/OneClick-AI-Cover/actions/runs/42655809246) — historical Python 3.11 and 3.12 evidence; check [current Actions](https://github.com/ViviBeri/OneClick-AI-Cover/actions) for the latest result. |
+| Windows dependency/import and startup checks | **Previously passed on main** | [Windows Checks run #42655809194](https://github.com/ViviBeri/OneClick-AI-Cover/actions/runs/42655809194) — historical Python 3.11 and 3.12 evidence. |
 | Pinned HuBERT/RMVPE downloads and checksum verification | **Passed on Windows CI (Python 3.11)** | All four assets passed size and SHA-256 verification in [Windows Checks run #42493399061](https://github.com/ViviBeri/OneClick-AI-Cover/actions/runs/42493399061); the current Windows workflow runs this download once to avoid duplicate downloads. |
-| Static model preflight, quarantine, and trust-acknowledgement regression tests | **Passed on current main** | Included in [Tests run #42655809246](https://github.com/ViviBeri/OneClick-AI-Cover/actions/runs/42655809246). |
+| Static model preflight, quarantine, and trust-acknowledgement regression tests | **Previously passed on main** | Included in historical [Tests run #42655809246](https://github.com/ViviBeri/OneClick-AI-Cover/actions/runs/42655809246). |
 | Clean Windows 10/11 x64 installation | **Pending manual verification** | [Issue #1](https://github.com/ViviBeri/OneClick-AI-Cover/issues/1) |
 | Managed FFmpeg MP3 import/export on Windows | **Pending manual verification** | [Issue #2](https://github.com/ViviBeri/OneClick-AI-Cover/issues/2) |
 | Full authorized-audio conversion (Demucs → RVC → mix → export) | **Pending manual verification** | [Issue #3](https://github.com/ViviBeri/OneClick-AI-Cover/issues/3) |
@@ -163,6 +165,39 @@ This remains an advanced, partly manual workflow. The [voice-training guide](doc
 - [Security policy](SECURITY.md)
 
 </details>
+
+
+## Rust migration (experimental)
+
+The application layer is being migrated incrementally to Rust. **The standard Windows installation still launches Gradio and Python**; the Rust service is a separate developer-facing integration path on branch `migration/rust-core-foundation`, tracked in [draft PR #68](https://github.com/ViviBeri/OneClick-AI-Cover/pull/68). Do not use `run-rust.bat` as a replacement for `run.bat` yet.
+
+| Component | Current implementation | Migration state |
+|---|---|---|
+| Windows studio UI | Python / Gradio | Active; Rust UI not implemented |
+| Local HTTP API | Python / FastAPI for the current studio; Rust / Axum on the migration branch | Rust loopback host and bearer authentication implemented |
+| Job history | Python SQLite for the current studio; separate Rust SQLite implementation | Rust persistence, transitions, interrupted-job recovery, and history endpoints implemented |
+| Canonical JSON | Python RFC 8785 | Rust RFC 8785 port implemented and checked against shared committed fixtures |
+| Vocal separation and conversion | Python / Demucs, PyTorch, and upstream RVC | Still uses the Python compatibility process; no native inference parity claim |
+| Voice contracts, safety, and consent | Existing Python contracts and guards | Rust ports and parity verification pending |
+| Native audio processing and packaging | Existing Python/FFmpeg workflow | Rust replacement and clean-machine acceptance pending |
+
+The Rust service currently provides authenticated `GET /health`, `GET /jobs`, `GET /jobs/:id`, `POST /jobs/:id/progress`, and `DELETE /jobs/:id`, plus multipart `POST /jobs`. **`POST /jobs` is synchronous**: it waits for the Python compatibility process before returning. Progress is not streamed from inference, and cancellation only works while a job is queued; an active inference process cannot be cancelled through this API. All API endpoints require a bearer token and the service binds to loopback only.
+
+### Rust validation
+
+- [Rust Core CI](https://github.com/ViviBeri/OneClick-AI-Cover/actions/workflows/rust-core.yml): Linux and Windows `cargo fmt`, `cargo clippy`, and `cargo test` passed for commit [`1773262`](https://github.com/ViviBeri/OneClick-AI-Cover/commit/177326241e9fd3c2a45d583b7032d3ac4e957a14).
+- [Windows Checks run #47884286998](https://github.com/ViviBeri/OneClick-AI-Cover/actions/runs/47884286998): passed on the same migration commit.
+- [Python Tests run #47884286769](https://github.com/ViviBeri/OneClick-AI-Cover/actions/runs/47884286769): check the live result; it was still running when this README was updated.
+- Rust canonicalization tests reuse the repository's RFC 8785 Appendix B numeric vectors, fixed canonical bytes and SHA-256 hashes, and negative non-ASCII object-key fixture.
+
+### Migration documentation
+
+- [Rust migration plan and acceptance gates](docs/RUST_MIGRATION.md)
+- [Rust core build, API, and SQLite behavior](src-rust/README.md)
+- [Versioned voice and performance contracts](docs/ENGINE_CONTRACTS.md)
+- [Security and model-trust policy](SECURITY.md)
+
+**Do not remove Python dependencies, merge the migration PR, or claim full Rust inference solely because CI passes.** First implement the background worker, safe running-process cancellation, voice-contract parity, native audio/inference adapters, and authorized-audio acceptance tests.
 
 ## Engineering build log
 
