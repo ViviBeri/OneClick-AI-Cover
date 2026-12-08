@@ -143,7 +143,7 @@ def test_append_rejects_conflicting_ids_and_invalid_transitions(tmp_path):
     with pytest.raises(ArtifactReferenceEventError, match="Conflicting duplicate"):
         store.append_reference_event(event("event-link", "unlink"))
     with pytest.raises(ArtifactReferenceEventError, match="without active link"):
-        store.append_reference_event(event("event-unlink", "unlink"))
+        store.append_reference_event(event("event-unlink", "unlink", timestamp=50))
 
 
 def test_incomplete_event_log_fails_closed(tmp_path):
