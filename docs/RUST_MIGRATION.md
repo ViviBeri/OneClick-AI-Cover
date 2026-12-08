@@ -19,13 +19,13 @@ This is a staged migration. The current production inference stack is Python-bas
 ## Migration boundary introduced on `migration/rust-core-foundation`
 
 - `Cargo.toml`: Rust workspace/package manifest.
-- `src-rust/main.rs`: Axum service with loopback-only binding, bearer authentication, bounded multipart uploads, input validation, a compatibility process bridge, and authenticated job-history endpoints.
+- `src-rust/main.rs`: Axum service with loopback-only binding, bearer authentication, bounded multipart uploads, input validation, a compatibility process bridge, authenticated job-history endpoints, background inference execution, and direct-child cancellation.
 - `src-rust/jobs.rs`: SQLite-backed Rust job state machine with persistent history, validated transitions, output-file checks, and interrupted-job recovery.
 - `src-rust/README.md`: build and migration notes.
 - `.github/workflows/rust-core.yml`: formatting, Clippy, and Cargo test checks.
 - `run-rust.bat`: Rust service launcher after release build.
 
-The Rust service is an integration foundation, not a feature-complete replacement for Gradio or the existing SQLite job-history and training interfaces. The process bridge currently expects the pre-existing Python application environment and `scripts/run_local_cover.py`.
+The Rust service is an integration foundation, not a feature-complete replacement for Gradio or the existing SQLite job-history and training interfaces. The process bridge currently expects the pre-existing Python application environment and `scripts/run_local_cover.py`. Cover requests return a persistent job ID immediately; inference runs in a Tokio background task. Running-job cancellation terminates the direct Python child process, but descendant-process termination is not yet guaranteed on every platform. Live inference progress is not yet emitted by the bridge.
 
 ## Phased plan
 
@@ -38,7 +38,9 @@ The Rust service is an integration foundation, not a feature-complete replacemen
 - [x] Keep the inference engine behind an explicit compatibility bridge.
 - [x] Compile and test on Linux and Windows CI; resolve all compiler/linter failures.
 - [ ] Add Rust unit/integration tests for authentication, path traversal, upload limits, and request validation.
-- [ ] Wire a proper asynchronous job response and pollable state instead of blocking the HTTP request during inference.
+- [x] Return an asynchronous job response and pollable state instead of blocking the HTTP request during inference.
+- [x] Support cancellation of the direct Python compatibility child process for running jobs.
+- [ ] Add platform-specific process-tree termination and integration tests for cancellation races.
 
 ### R1 — Rust domain and persistence
 
