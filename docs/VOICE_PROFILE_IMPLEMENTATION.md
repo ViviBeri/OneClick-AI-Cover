@@ -150,3 +150,41 @@ The sequence below is mandatory. Do not allow the canonicalization layer and the
 The first M1 implementation stage is backend-independent. It must not import, initialize or require RVC, Demucs, a short-reference model, CUDA or a remote service. Backend selection and conversion evaluation remain later phases.
 
 The implementation is not complete until the applicable tests above pass in CI. Documentation approval is not evidence of runtime correctness.
+
+
+### 7.2 Consent event stream and state fold
+
+The Stage 4 pure in-memory contract is implemented in
+`src/oneclick_cover/voice_consent.py`. It does not persist events, append to
+files, acquire process locks, write profile snapshots, or delete artifacts.
+
+Each event has the exact fields `schema_version`, `event_id`, `profile_id`,
+`event_type`, `timestamp_ms`, `actor`, `reason_code`,
+`statement_version`, and `statement_sha256`. Schema version is integer 1;
+timestamps are positive integer epoch milliseconds. Event IDs and profile IDs
+are validated identifiers. Actor and reason code are non-empty strings.
+Consent statement material is present only on `consent_attested`, which
+requires a positive integer statement version and lowercase SHA-256 digest.
+Revocation events carry null statement fields.
+
+The event types are:
+
+- `consent_attested`: records an explicit attestation tied to the canonical
+  statement hash and document version.
+- `use_revoked`: blocks new conversions and exports, without locking existing
+  app-managed outputs or starting erasure.
+- `consent_withdrawn`: blocks new conversions and exports, locks app-managed
+  existing outputs, and starts the erasure workflow.
+
+The fold begins with an unverified, blocked state for each profile represented
+in the event stream. Events are ordered by integer timestamp and then event ID
+for deterministic same-timestamp handling. Identical repeated event IDs are
+idempotent; reuse of an event ID with different canonical content is rejected.
+Attestation after a revocation is rejected. A narrow `use_revoked` event may
+be followed by `consent_withdrawn`; a `use_revoked` event after withdrawal
+is rejected. The fold returns per-profile state in sorted profile-ID order.
+
+This stage does not define re-consent after revocation, persistence format,
+concurrent append semantics, tombstone records, grace-period scheduling, or
+physical artifact deletion. Those remain later implementation work and must
+not be inferred from this in-memory fold.
