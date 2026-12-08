@@ -276,12 +276,28 @@ def voice_profile_sha256(profile: Any) -> str:
     return hash_canonical(validate_voice_profile(profile))
 
 
+class _DuplicateJSONKeyError(ValueError):
+    """Raised when persisted JSON contains an ambiguous duplicate object key."""
+
+
+def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    """Build a JSON object while rejecting duplicate keys at every nesting level."""
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise _DuplicateJSONKeyError(f"Duplicate JSON object key: {key!r}.")
+        result[key] = value
+    return result
+
+
 def deserialize_voice_profile(data: bytes | str) -> dict[str, Any]:
     """Parse and validate a persisted JSON VoiceProfile without mutating its bytes."""
+    if not isinstance(data, (bytes, str)):
+        raise VoiceProfileValidationError("VoiceProfile JSON input must be bytes or a string.")
     try:
         decoded = data.decode("utf-8") if isinstance(data, bytes) else data
-        parsed = json.loads(decoded)
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        parsed = json.loads(decoded, object_pairs_hook=_unique_object)
+    except (UnicodeDecodeError, json.JSONDecodeError, _DuplicateJSONKeyError) as exc:
         raise VoiceProfileValidationError(f"VoiceProfile JSON is invalid: {exc}") from exc
     return validate_voice_profile(parsed)
 
