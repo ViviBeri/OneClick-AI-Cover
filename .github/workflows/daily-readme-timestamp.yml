@@ -1,0 +1,63 @@
+name: Daily README timestamp
+
+on:
+  schedule:
+    - cron: "15 19 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: daily-readme-timestamp
+  cancel-in-progress: false
+
+jobs:
+  update-readme:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Configure Git identity
+        env:
+          GITHUB_ACTOR: ${{ github.actor }}
+          GITHUB_ACTOR_ID: ${{ github.actor_id }}
+        run: |
+          git config user.name "$GITHUB_ACTOR"
+          git config user.email "${GITHUB_ACTOR_ID}+${GITHUB_ACTOR}@users.noreply.github.com"
+      - name: Prepare persistent maintenance branch
+        run: |
+          BRANCH="automation/daily-readme-timestamp"
+          if git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null 2>&1; then
+            git fetch origin "$BRANCH"
+            git switch --create "$BRANCH" --track "origin/$BRANCH"
+          else
+            git switch --create "$BRANCH" origin/main
+          fi
+      - name: Update README timestamp
+        run: |
+          STAMP="$(date -u '+%Y-%m-%d %H:%M:%S UTC')"
+          sed -i "s|<!-- DAILY_MAINTENANCE_TIMESTAMP -->.*<!-- /DAILY_MAINTENANCE_TIMESTAMP -->|<!-- DAILY_MAINTENANCE_TIMESTAMP -->${STAMP}<!-- /DAILY_MAINTENANCE_TIMESTAMP -->|" README.md
+      - name: Commit and push daily update
+        run: |
+          git add README.md
+          if git diff --cached --quiet; then
+            echo "README timestamp is already current; no commit needed."
+            exit 0
+          fi
+          git commit -m "Update daily README maintenance timestamp"
+          git push --set-upstream origin "automation/daily-readme-timestamp"
+      - name: Create or update pull request
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          BRANCH="automation/daily-readme-timestamp"
+          PR_NUMBER="$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number // empty')"
+          if [ -z "$PR_NUMBER" ]; then
+            gh pr create --base main --head "$BRANCH" --title "Record daily README maintenance timestamp" --body "Updates README with the UTC date and time of the daily run. Review and merge to publish the timestamp on main."
+          else
+            echo "Updated existing maintenance PR #$PR_NUMBER."
+          fi
