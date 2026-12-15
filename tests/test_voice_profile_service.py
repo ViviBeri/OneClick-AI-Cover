@@ -108,3 +108,26 @@ def test_checkpoint_content_change_invalidates_profile_match(tmp_path):
 
     with pytest.raises(VoiceProfileNotEligibleError, match="not been adopted"):
         service.assert_eligible_for_checkpoint(checkpoint)
+
+
+
+def test_managed_artifact_integrity_is_rechecked_before_authorization(tmp_path):
+    checkpoint = tmp_path / "model.pth"
+    checkpoint.write_bytes(b"checkpoint bytes")
+    service = make_service(tmp_path)
+    ready = service.attest_checkpoint(
+        checkpoint,
+        voice_subject="My own voice",
+        rights_basis="I am the voice subject",
+        provenance_source="Self-recorded",
+        provenance_details="",
+        attested_by="local-user",
+        adopt_confirmed=True,
+        confirmed=True,
+    )
+    artifact = ready["artifacts"][0]
+    stored_path = service.artifacts.root / artifact["storage_locator"]
+    stored_path.write_bytes(b"tampered managed artifact")
+
+    with pytest.raises(VoiceProfileNotEligibleError, match="No currently eligible"):
+        service.assert_eligible_for_checkpoint(checkpoint)

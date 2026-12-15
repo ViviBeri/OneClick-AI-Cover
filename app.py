@@ -255,6 +255,8 @@ def generate(song, model, pitch, vocal_gain, instrumental_gain, fmt, demucs_devi
             demucs_timeout=demucs_timeout,
             separation_backend=separation_backend,
             progress=report_progress,
+            authorize_conversion_fn=lambda: VOICE_PROFILE_SERVICE.assert_eligible_for_checkpoint(model_path),
+            authorize_export_fn=lambda: VOICE_PROFILE_SERVICE.assert_eligible_for_checkpoint(model_path),
             transcode_fn=transcode_to_wav,
             separate_fn=separate_vocals if separation_backend == "demucs" else None,
             convert_fn=(

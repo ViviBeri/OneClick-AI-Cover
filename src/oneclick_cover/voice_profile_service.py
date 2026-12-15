@@ -13,7 +13,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from .voice_artifact_store import VoiceArtifactStore
+from .voice_artifact_store import ArtifactStoreError, VoiceArtifactStore
 from .voice_profile_repository import VoiceProfileRepository
 from .voice_profiles import VoiceProfileNotEligibleError
 
@@ -164,8 +164,20 @@ class VoiceProfileService:
         failures: list[str] = []
         for profile in reversed(matches):
             try:
-                return self.repository.assert_eligible(profile["profile_id"])
-            except VoiceProfileNotEligibleError as exc:
+                eligible = self.repository.assert_eligible(profile["profile_id"])
+                artifact = next(
+                    item for item in eligible["artifacts"] if item["sha256"] == digest
+                )
+                stored = self.artifacts.resolve(artifact["artifact_id"])
+                if (
+                    stored["storage_locator"] != artifact["storage_locator"]
+                    or stored["size_bytes"] != artifact["size_bytes"]
+                ):
+                    raise VoiceProfileNotEligibleError(
+                        "Managed checkpoint metadata does not match the immutable profile."
+                    )
+                return eligible
+            except (VoiceProfileNotEligibleError, ArtifactStoreError, FileNotFoundError) as exc:
                 failures.append(str(exc))
         raise VoiceProfileNotEligibleError(
             "No currently eligible VoiceProfile exists for this checkpoint. "
