@@ -290,6 +290,13 @@ class VoiceArtifactStore:
                 scratch.unlink()
             except FileNotFoundError:
                 pass
+            # Remove the digest-prefix directory when publication failed before
+            # creating the destination. Ignore non-empty/raced directories.
+            if not destination.exists():
+                try:
+                    destination.parent.rmdir()
+                except OSError:
+                    pass
 
     def resolve(self, artifact_id: str) -> dict[str, Any]:
         digest = _artifact_digest(artifact_id)
