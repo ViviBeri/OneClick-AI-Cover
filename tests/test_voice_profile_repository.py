@@ -153,7 +153,9 @@ def test_newer_store_schema_is_rejected(tmp_path):
 def test_concurrent_consent_appends_are_serialized(tmp_path):
     path = str(tmp_path / "profiles.sqlite3")
     repository = VoiceProfileRepository(path)
-    repository.create_profile(make_profile())
+    profile = make_profile()
+    profile["profile_id"] = "vp_repository_test"
+    repository.create_profile(profile)
     processes = [
         multiprocessing.Process(target=_append_event, args=(path, f"evt_{index}"))
         for index in range(2)
