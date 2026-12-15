@@ -253,3 +253,16 @@ This boundary does not yet implement profile tombstones, the 7-day grace-period
 scheduler, legal/audit holds, closed-minimum erasure audit records, or physical
 orphan sweeping. Those governance-critical deletion operations must not be
 simulated by deleting files merely because a reference fold returns zero.
+
+## 6. Implemented integration-candidate status
+
+The integration branch now contains the first service-layer implementation of the profile lifecycle. This section records what the candidate code does; it does not claim that M1 or performance preservation is complete.
+
+- SQLite stores immutable profile snapshots and append-only consent events. The content-addressed artifact store verifies exact checkpoint bytes by SHA-256.
+- Importing a `.pth` into the active RVC folder does **not** establish consent or silently adopt it into the content-addressed store.
+- The Voice Profile Consent workflow requires a separate explicit managed-store adoption confirmation and a separate voice-rights/provenance attestation. It creates an immutable derived profile with a confirmed consent event.
+- The Generate Cover service path rechecks the selected checkpoint hash and current repository consent state immediately before starting the pipeline. A missing, changed, unadopted, unverified, revoked or otherwise ineligible profile fails closed.
+- Existing checkpoints are not automatically copied into the managed store at application startup. The user must take the explicit adoption action. This is intentionally more conservative than a background migration.
+- The attestation is local metadata; the application cannot independently prove a user's identity, ownership, license, or authority. The UI must not present it as external verification.
+- This first integration does not yet implement profile revocation UI, tombstone/erasure scheduling, artifact-reference lifecycle integration, export-time reauthorization, performance analysis, or listening-test acceptance. Those remain release gates.
+- RVC conversion behavior, backend selection, Demucs separation, and mixing are unchanged. No claim is made that melody, pitch contour, timing, vibrato, or phrasing are already preserved.
