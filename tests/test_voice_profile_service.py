@@ -131,3 +131,22 @@ def test_managed_artifact_integrity_is_rechecked_before_authorization(tmp_path):
 
     with pytest.raises(VoiceProfileNotEligibleError, match="No currently eligible"):
         service.assert_eligible_for_checkpoint(checkpoint)
+
+
+def test_consent_statement_hash_uses_canonical_versioned_document():
+    import hashlib
+
+    from oneclick_cover.canonicalization import canonicalize
+    from oneclick_cover.voice_profile_service import (
+        CONSENT_STATEMENT,
+        CONSENT_STATEMENT_SHA256,
+        CONSENT_STATEMENT_VERSION,
+    )
+
+    expected = hashlib.sha256(
+        canonicalize({
+            "statement": CONSENT_STATEMENT,
+            "version": CONSENT_STATEMENT_VERSION,
+        })
+    ).hexdigest()
+    assert CONSENT_STATEMENT_SHA256 == expected

@@ -13,6 +13,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
+from .canonicalization import canonicalize
 from .voice_artifact_store import ArtifactStoreError, VoiceArtifactStore
 from .voice_profile_repository import VoiceProfileRepository
 from .voice_profiles import VoiceProfileNotEligibleError
@@ -23,7 +24,9 @@ CONSENT_STATEMENT = (
     "authorization to use this voice for local AI voice conversion, and that "
     "the provenance information supplied for this profile is accurate."
 )
-CONSENT_STATEMENT_SHA256 = hashlib.sha256(CONSENT_STATEMENT.encode("utf-8")).hexdigest()
+CONSENT_STATEMENT_SHA256 = hashlib.sha256(
+    canonicalize({"statement": CONSENT_STATEMENT, "version": CONSENT_STATEMENT_VERSION})
+).hexdigest()
 _ENGINE_CONFIG = b"oneclick-cover:rvc-local-cli:rmvpe:wav:v1"
 _ENGINE_CONFIG_SHA256 = hashlib.sha256(_ENGINE_CONFIG).hexdigest()
 
