@@ -5,7 +5,7 @@ import gradio as gr
 sys.path.insert(0, str(Path(__file__).resolve().parent / "src"))
 from oneclick_cover import audio_utils
 from oneclick_cover.audio_utils import match_sample_rate, mix_audio, probe_audio, transcode_to_wav
-from oneclick_cover.settings import VOICE_DIR, INDEX_DIR, OUTPUT_DIR, LOG_DIR
+from oneclick_cover.settings import VOICE_DIR, INDEX_DIR, OUTPUT_DIR, LOG_DIR, DATA_DIR
 from oneclick_cover.validation import validate_audio_file, validate_voice_model
 from oneclick_cover.separation import separate_vocals
 from oneclick_cover.conversion import convert_voice
@@ -18,10 +18,12 @@ from oneclick_cover.settings import ROOT
 from oneclick_cover.system_check import collect_system_info, format_system_report
 from oneclick_cover.api_server import LocalApiServer
 from oneclick_cover.rvc_indices import import_rvc_index, list_rvc_indices
+from oneclick_cover.voice_profile_service import CONSENT_STATEMENT, VoiceProfileService, VoiceProfileNotEligibleError
 UNVERIFIED_MODEL_DIR = ROOT / "models" / "unverified"
 _active_job_store = None
-for folder in (VOICE_DIR, INDEX_DIR, OUTPUT_DIR, LOG_DIR, UNVERIFIED_MODEL_DIR): folder.mkdir(parents=True, exist_ok=True)
+for folder in (VOICE_DIR, INDEX_DIR, OUTPUT_DIR, LOG_DIR, DATA_DIR, UNVERIFIED_MODEL_DIR): folder.mkdir(parents=True, exist_ok=True)
 logging.basicConfig(filename=LOG_DIR / "oneclick-cover.log", level=logging.INFO)
+VOICE_PROFILE_SERVICE = VoiceProfileService(DATA_DIR / "voice-profiles.sqlite3", DATA_DIR / "voice-artifacts")
 def models(): return sorted(p.name for p in VOICE_DIR.glob("*.pth") if p.is_file())
 def refresh_models():
     choices = models()
@@ -58,10 +60,36 @@ def import_voice_model(uploaded_file, trust_confirmed=False):
         if source.resolve() != destination:
             shutil.copy2(source, destination)
         choices = models()
-        return gr.Dropdown(choices=choices, value=destination.name), f"Imported {destination.name}. You can now select it under Generate Cover."
+        return (
+            gr.Dropdown(choices=choices, value=destination.name),
+            gr.Dropdown(choices=choices, value=destination.name),
+            f"Imported {destination.name}. Complete explicit managed-store adoption and Voice Profile Consent before conversion.",
+        )
     except Exception as exc:
         logging.exception("Voice model import failed")
         raise gr.Error(str(exc)) from exc
+def attest_voice_model(model_name, voice_subject, rights_basis, provenance_source, provenance_details, attested_by, adopt_confirmed, confirmed):
+    if not model_name:
+        raise gr.Error("Choose an imported voice model first.")
+    checkpoint = (VOICE_DIR / model_name).resolve()
+    if checkpoint.parent != VOICE_DIR.resolve() or not checkpoint.is_file():
+        raise gr.Error("Invalid or missing voice-model selection.")
+    try:
+        profile = VOICE_PROFILE_SERVICE.attest_checkpoint(
+            checkpoint,
+            voice_subject=voice_subject,
+            rights_basis=rights_basis,
+            provenance_source=provenance_source,
+            provenance_details=provenance_details,
+            attested_by=attested_by,
+            adopt_confirmed=adopt_confirmed,
+            confirmed=confirmed,
+        )
+        return f"VoiceProfile {profile['profile_id']} is ready. Consent and provenance are stored locally."
+    except Exception as exc:
+        logging.exception("Voice-profile attestation failed")
+        raise gr.Error(str(exc)) from exc
+
 def preflight_voice_model(uploaded_file):
     if not uploaded_file:
         raise gr.Error("Choose a .pth model file to inspect.")
@@ -185,6 +213,14 @@ def generate(song, model, pitch, vocal_gain, instrumental_gain, fmt, demucs_devi
     model_path = (VOICE_DIR / model).resolve()
     if model_path.parent != VOICE_DIR.resolve():
         raise gr.Error("Invalid voice-model selection.")
+    try:
+        VOICE_PROFILE_SERVICE.assert_eligible_for_checkpoint(model_path)
+    except VoiceProfileNotEligibleError as exc:
+        raise gr.Error(
+            "Voice profile is not eligible for conversion. Open Voice Profile Consent, "
+            "explicitly adopt the checkpoint into the managed store, complete the rights "
+            "and provenance attestation, then retry. " + str(exc)
+        ) from exc
 
     index_path = None
     if index_name:
@@ -219,6 +255,8 @@ def generate(song, model, pitch, vocal_gain, instrumental_gain, fmt, demucs_devi
             demucs_timeout=demucs_timeout,
             separation_backend=separation_backend,
             progress=report_progress,
+            authorize_conversion_fn=lambda: VOICE_PROFILE_SERVICE.assert_eligible_for_checkpoint(model_path),
+            authorize_export_fn=lambda: VOICE_PROFILE_SERVICE.assert_eligible_for_checkpoint(model_path),
             transcode_fn=transcode_to_wav,
             separate_fn=separate_vocals if separation_backend == "demucs" else None,
             convert_fn=(
@@ -546,6 +584,30 @@ Search public model-card metadata without an account or API token. Search result
             hf_status=gr.Textbox(label="Download status",interactive=False)
             hf_search.click(fn=search_hf_models,inputs=[hf_query],outputs=[hf_results])
             hf_download.click(fn=download_hf_model,inputs=[hf_repo,hf_filename,hf_confirm],outputs=[model,hf_status])
+        with gr.Tab("Voice Profile Consent"):
+            gr.Markdown(
+                "## Explicit adoption, voice ownership and provenance\n\n"
+                + CONSENT_STATEMENT
+                + "\n\nImporting a checkpoint or checking the generation rights box does not attest voice consent. "
+                "The adoption checkbox authorizes a separate copy into the local content-addressed store. "
+                "The attestation creates an immutable profile version."
+            )
+            consent_model = gr.Dropdown(label="Imported RVC voice model", choices=models())
+            gr.Button("Refresh voice models").click(fn=refresh_models, inputs=[], outputs=[consent_model])
+            consent_subject = gr.Textbox(label="Voice subject (whose voice is this?)", placeholder="My own voice")
+            consent_basis = gr.Textbox(label="Rights basis", placeholder="I am the voice subject / written permission")
+            consent_source = gr.Textbox(label="Model provenance source", placeholder="Self-recorded and self-trained")
+            consent_details = gr.Textbox(label="Provenance details (optional)", lines=3)
+            consent_attester = gr.Textbox(label="Attested by", placeholder="Local user")
+            consent_adopt = gr.Checkbox(label="I explicitly authorize copying this checkpoint into the app-managed content-addressed store.", value=False)
+            consent_confirm = gr.Checkbox(label="I confirm the voice-rights and provenance statement above is accurate.", value=False)
+            consent_button = gr.Button("Adopt and attest voice profile", variant="primary")
+            consent_status = gr.Textbox(label="Voice profile status", interactive=False)
+            consent_button.click(
+                fn=attest_voice_model,
+                inputs=[consent_model, consent_subject, consent_basis, consent_source, consent_details, consent_attester, consent_adopt, consent_confirm],
+                outputs=[consent_status],
+            )
         with gr.Tab("Import Voice Model"):
             gr.Markdown("## Import a trained RVC model\nUpload an inference-ready .pth file you created or are authorized to use. The model is copied into this app's local models/voices folder.\n\n**Security warning:** RVC may deserialize `.pth` pickle payloads and execute code. Only import a checkpoint from a publisher you personally trust. The acknowledgement below does not sandbox or prove the file is safe.")
             model_upload=gr.File(label="RVC model (.pth)",file_types=[".pth"],type="filepath")
@@ -553,7 +615,7 @@ Search public model-card metadata without an account or API token. Search result
             model_upload.change(fn=lambda: False, inputs=[], outputs=import_trust)
             import_button=gr.Button("Import model",variant="primary")
             import_status=gr.Textbox(label="Import status",interactive=False)
-            import_button.click(fn=import_voice_model,inputs=[model_upload,import_trust],outputs=[model,import_status])
+            import_button.click(fn=import_voice_model,inputs=[model_upload,import_trust],outputs=[model,consent_model,import_status])
         with gr.Tab("Import RVC Index"):
             gr.Markdown("## Import a retrieval index\nUpload the .index file generated for a compatible RVC voice model. Index files are stored locally in models/indices/; they are not uploaded. An index from another voice model can reduce quality or cause errors, so verify the source and model match before use.")
             index_upload=gr.File(label="RVC retrieval index (.index)",file_types=[".index"],type="filepath")

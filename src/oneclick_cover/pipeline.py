@@ -99,6 +99,8 @@ def run_cover_pipeline(
     match_sample_rate_fn=match_sample_rate,
     mix_fn=mix_audio,
     export_mp3_fn=export_mp3,
+    authorize_conversion_fn: Callable[[], object] | None = None,
+    authorize_export_fn: Callable[[], object] | None = None,
     validate_audio_fn=validate_audio_file,
     validate_model_fn=validate_voice_model,
 ) -> Path:
@@ -159,10 +161,12 @@ def run_cover_pipeline(
 
         report(0.6, "Converting voice")
         converted = job_dir / "converted.wav"
-        timed(
-            "convert",
-            lambda: convert_fn(vocals, converted, voice_model, int(pitch)),
-        )
+        def authorized_convert() -> Result:
+            if authorize_conversion_fn is not None:
+                authorize_conversion_fn()
+            return convert_fn(vocals, converted, voice_model, int(pitch))
+
+        timed("convert", authorized_convert)
 
         report(0.85, "Mixing")
         output = job_dir / "cover.wav"
@@ -172,6 +176,8 @@ def run_cover_pipeline(
                 converted, instrumental, job_dir / "converted_matched.wav"
             ),
         )
+        if authorize_export_fn is not None:
+            authorize_export_fn()
         timed(
             "mix",
             lambda: mix_fn(
@@ -185,6 +191,8 @@ def run_cover_pipeline(
 
         if output_format == "MP3":
             mp3 = job_dir / "cover.mp3"
+            if authorize_export_fn is not None:
+                authorize_export_fn()
             timed("export_mp3", lambda: export_mp3_fn(output, mp3))
             output = mp3
         elif output_format != "WAV":
@@ -194,6 +202,8 @@ def run_cover_pipeline(
             "validate_output",
             lambda: _require_nonempty_output(output),
         )
+        if authorize_export_fn is not None:
+            authorize_export_fn()
         report(1.0, "Done")
         status = "completed"
         return output

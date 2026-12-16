@@ -25,11 +25,14 @@ def test_import_voice_model_returns_updated_dropdown(monkeypatch, tmp_path):
     monkeypatch.setattr(app, "validate_voice_model", lambda path: None)
     monkeypatch.setattr(app, "models", lambda: ["voice.pth"])
 
-    result, message = app.import_voice_model(str(source), True)
+    result, consent_result, message = app.import_voice_model(str(source), True)
 
     assert isinstance(result, gr.Dropdown)
     assert result.choices == [("voice.pth", "voice.pth")]
     assert result.value == "voice.pth"
+    assert isinstance(consent_result, gr.Dropdown)
+    assert consent_result.choices == [("voice.pth", "voice.pth")]
+    assert consent_result.value == "voice.pth"
     assert (voice_dir / "voice.pth").read_bytes() == b"test model"
     assert "Imported voice.pth" in message
 
