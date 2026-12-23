@@ -231,4 +231,4 @@ No voice models or copyrighted songs are bundled. Third-party dependencies and m
 <p align="center"><sub>Built as an evolving local AI audio project · Feedback and reproducible bug reports are welcome.</sub></p>
 
 
-**Last automated maintenance:** <!-- DAILY_MAINTENANCE_TIMESTAMP -->2026-12-22 23:51:46 UTC<!-- /DAILY_MAINTENANCE_TIMESTAMP -->
+**Last automated maintenance:** <!-- DAILY_MAINTENANCE_TIMESTAMP -->2026-12-23 23:44:52 UTC<!-- /DAILY_MAINTENANCE_TIMESTAMP -->
