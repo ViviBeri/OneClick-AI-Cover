@@ -19,6 +19,7 @@ def _prepare_fake_pipeline(monkeypatch, tmp_path):
 
     monkeypatch.setattr(app, "OUTPUT_DIR", output_dir)
     monkeypatch.setattr(app, "VOICE_DIR", voice_dir)
+    monkeypatch.setattr(app.VOICE_PROFILE_SERVICE, "assert_eligible_for_checkpoint", lambda path: {})
     monkeypatch.setattr(app, "validate_audio_file", lambda path: None)
     monkeypatch.setattr(app, "validate_voice_model", lambda path: None)
 
@@ -189,3 +190,45 @@ def test_generate_requires_explicit_model_trust_before_running_pipeline(monkeypa
         )
 
     assert not list(Path(app.OUTPUT_DIR).glob("cover_*"))
+
+
+
+def test_generate_rechecks_profile_before_conversion(monkeypatch, tmp_path):
+    import gradio as gr
+    from oneclick_cover.voice_profiles import VoiceProfileNotEligibleError
+
+    source, model = _prepare_fake_pipeline(monkeypatch, tmp_path)
+
+    def revoked_profile(path):
+        raise VoiceProfileNotEligibleError("consent is revoked")
+
+    def unexpected_conversion(*args, **kwargs):
+        raise AssertionError("RVC conversion must not run after consent revocation")
+
+    monkeypatch.setattr(app.VOICE_PROFILE_SERVICE, "assert_eligible_for_checkpoint", revoked_profile)
+    monkeypatch.setattr(app, "convert_voice", unexpected_conversion)
+
+    with pytest.raises(gr.Error, match="consent is revoked"):
+        app.generate(
+            str(source), model.name, 0, 1.0, 0.85, "WAV",
+            trust_confirmed=True, rights_confirmed=True,
+        )
+
+
+def test_generate_rechecks_profile_at_conversion_and_export_boundaries(monkeypatch, tmp_path):
+    source, model = _prepare_fake_pipeline(monkeypatch, tmp_path)
+    checks = []
+
+    def record_authorization(path):
+        checks.append(Path(path))
+        return {}
+
+    monkeypatch.setattr(app.VOICE_PROFILE_SERVICE, "assert_eligible_for_checkpoint", record_authorization)
+    output, status = app.generate(
+        str(source), model.name, 0, 1.0, 0.85, "WAV",
+        trust_confirmed=True, rights_confirmed=True,
+    )
+
+    assert Path(output).is_file()
+    assert "Saved:" in status
+    assert len(checks) >= 4

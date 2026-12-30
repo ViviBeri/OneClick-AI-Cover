@@ -132,7 +132,7 @@ def main() -> int:
                 import_trust.check()
                 page.get_by_role("button", name="Import model").click()
                 expect(page.get_by_label("Import status")).to_have_value(
-                    "Imported browser-smoke-model.pth. You can now select it under Generate Cover.",
+                    "Imported browser-smoke-model.pth. Complete explicit managed-store adoption and Voice Profile Consent before conversion.",
                     timeout=15000,
                 )
 
