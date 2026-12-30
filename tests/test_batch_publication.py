@@ -388,6 +388,23 @@ def test_publish_batch_rejects_flac_container_with_wav_extension(tmp_path):
     assert not final.exists()
 
 
+def test_publish_batch_accepts_wave_format_extensible(tmp_path):
+    staging, final, manifest = _publish_inputs(tmp_path, batch_id="wavex")
+    sf.write(
+        str(staging / "track.wav"),
+        [0.0] * 8000,
+        8000,
+        format="WAVEX",
+        subtype="PCM_16",
+    )
+
+    result = publish_batch(staging, final, manifest, threading.Lock())
+
+    assert result.state == "PUBLISHED"
+    loaded = read_completion_manifest(final, expected_engine_identity="rvc@pinned-sha")
+    assert {name for name, _digest in loaded.files} == {"track.wav"}
+
+
 def test_publish_batch_includes_completion_prefixed_wav_outputs(tmp_path):
     staging, final, manifest = _publish_inputs(tmp_path, batch_id="complete-prefixed")
     _write_valid_wav(staging / ".complete-mix.wav")
