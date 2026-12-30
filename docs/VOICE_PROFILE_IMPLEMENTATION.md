@@ -113,6 +113,15 @@ The sequence below is mandatory. Do not allow the canonicalization layer and the
 6. **Content-addressed artifact store and reference-event folding**, including same-volume Windows publication, crash durability, process-safe event appends, reference counts and orphan collection.
 7. **Legacy .pth migration**, with mandatory dry-run mode. Dry-run reports planned profile records, artifact references, conflicts and blocked consent state; it performs no writes or file moves.
 
+### 7.1 Lineage graph and duplicate identity
+
+- Each VoiceProfile snapshot has zero or one parent, represented by the existing `derived_from_profile_id` field. The in-memory graph is therefore a directed parent-pointer graph; a supplied set of snapshots can contain multiple roots.
+- Validate duplicate profile IDs and reject self-edges and every cycle, including cycles spanning more than two profiles.
+- Return a deterministic parent-before-child order. When multiple nodes are ready, order them lexicographically by profile ID.
+- A supplied graph may be a partial view. A parent ID absent from the supplied snapshots is an external ancestor; this is required to preserve an `ancestor_deleted` lineage marker without retaining erased profile payload.
+- Duplicate identity is the combination of the sorted artifact SHA-256 set, canonical engine identity, and canonical consent statement SHA-256. Return explicit duplicate groups with sorted profile IDs; do not silently merge, delete, or rewrite profiles in this stage.
+- The operations are pure in-memory functions. They must not import or initialize RVC, Demucs, CUDA, or remote services.
+
 ## 8. Required negative and invariance tests
 
 - Published JCS conformance vector: exact canonical bytes and independently fixed expected lowercase SHA-256 digest.
@@ -141,3 +150,106 @@ The sequence below is mandatory. Do not allow the canonicalization layer and the
 The first M1 implementation stage is backend-independent. It must not import, initialize or require RVC, Demucs, a short-reference model, CUDA or a remote service. Backend selection and conversion evaluation remain later phases.
 
 The implementation is not complete until the applicable tests above pass in CI. Documentation approval is not evidence of runtime correctness.
+
+
+### 7.2 Consent event stream and state fold
+
+The Stage 4 pure in-memory contract is implemented in
+`src/oneclick_cover/voice_consent.py`. It does not persist events, append to
+files, acquire process locks, write profile snapshots, or delete artifacts.
+
+Each event has the exact fields `schema_version`, `event_id`, `profile_id`,
+`event_type`, `timestamp_ms`, `actor`, `reason_code`,
+`statement_version`, and `statement_sha256`. Schema version is integer 1;
+timestamps are positive integer epoch milliseconds. Event IDs and profile IDs
+are validated identifiers. Actor and reason code are non-empty strings.
+Consent statement material is present only on `consent_attested`, which
+requires a positive integer statement version and lowercase SHA-256 digest.
+Revocation events carry null statement fields.
+
+The event types are:
+
+- `consent_attested`: records an explicit attestation tied to the canonical
+  statement hash and document version.
+- `use_revoked`: blocks new conversions and exports, without locking existing
+  app-managed outputs or starting erasure.
+- `consent_withdrawn`: blocks new conversions and exports, locks app-managed
+  existing outputs, and starts the erasure workflow.
+
+The fold begins with an unverified, blocked state for each profile represented
+in the event stream. Events are ordered by integer timestamp and then event ID
+for deterministic same-timestamp handling. Identical repeated event IDs are
+idempotent; reuse of an event ID with different canonical content is rejected.
+Attestation after a revocation is rejected. A narrow `use_revoked` event may
+be followed by `consent_withdrawn`; a `use_revoked` event after withdrawal
+is rejected. The fold returns per-profile state in sorted profile-ID order.
+
+This stage does not define re-consent after revocation, persistence format,
+concurrent append semantics, tombstone records, grace-period scheduling, or
+physical artifact deletion. Those remain later implementation work and must
+not be inferred from this in-memory fold.
+
+
+### 7.3 Persisted snapshot schema floor
+
+The Stage 5 persistence boundary is the canonical byte serializer and strict
+snapshot deserializer in `voice_profiles.py`. The deserializer performs a
+top-level `schema_version` probe before constructing the full record. It
+rejects missing, boolean, non-integer, zero/negative, and newer versions with
+`UnsupportedSchemaVersionError`. Duplicate top-level version fields are
+rejected during the probe; duplicate keys at any nesting depth are rejected
+during full JSON decoding.
+
+The current reader constants are
+`MIN_SUPPORTED_SCHEMA_VERSION = 1` and
+`CURRENT_SCHEMA_VERSION = 1`. No older version is currently supported, so
+there is no migration to run yet. Future migrations must be registered as an
+explicit forward-only chain from a supported older version to the current
+version. A migration must validate its input version, produce the next version
+only, and validate the resulting snapshot before it can be returned. Never
+downgrade, partially load, or rewrite an unsupported payload.
+
+A valid current-version snapshot serializes to RFC 8785 canonical UTF-8 bytes
+without a BOM and must round-trip byte-identically. Rejection is read-only:
+the deserializer does not modify the caller's bytes. Filesystem persistence,
+atomic file replacement, backup policy and concurrent writers are not part of
+this stage; those require a separately specified storage contract.
+
+
+### 7.4 Stage 6 artifact-store implementation boundary
+
+The initial Stage 6 implementation is in `voice_artifact_store.py`:
+
+- Raw artifact identity is `sha256:<lowercase-hex>`; files are stored under
+  `objects/sha256/<first-two-hex>/<digest>`. Existing content is verified
+  before an idempotent put returns its address.
+- Publication writes a sibling scratch file, flushes and fsyncs it, then
+  publishes on the same volume. POSIX uses atomic `os.replace` followed by
+  directory fsync. Windows uses `MoveFileExW` with
+  `MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH`, then opens the
+  published artifact and calls Win32 `FlushFileBuffers`. This does not claim
+  POSIX directory-fsync semantics or guarantee durability against every
+  storage-controller or hardware failure.
+- The final file's size and SHA-256 are checked after publication. Resolution
+  rechecks the raw bytes and fails closed if the artifact is missing or changed.
+- Reference events have exactly `event_id`, `event_type`, `artifact_id`,
+  `profile_id` and integer `timestamp_ms`. Event types are `link` and
+  `unlink`. The JSONL log is append-only; appends are protected by an OS-level
+  cross-process lock and fsynced before returning.
+- Reference state is derived by deterministic folding. Identical duplicate
+  event IDs are idempotent; conflicting IDs and invalid link/unlink transitions
+  are rejected. Tombstoned, withdrawn and pending-deletion profiles do not
+  contribute live references when their final profile states are supplied.
+
+Failure-injection tests cover scratch write, userspace flush, file fsync and
+atomic-publication failures; each must leave no published artifact file and no
+reference event.
+The Windows publication path now explicitly flushes the published file with
+`FlushFileBuffers`. CI on Windows is still required to validate this path;
+passing unit tests do not establish power-loss guarantees for every filesystem
+or storage device.
+
+This boundary does not yet implement profile tombstones, the 7-day grace-period
+scheduler, legal/audit holds, closed-minimum erasure audit records, or physical
+orphan sweeping. Those governance-critical deletion operations must not be
+simulated by deleting files merely because a reference fold returns zero.
