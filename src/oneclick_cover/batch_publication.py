@@ -85,7 +85,7 @@ def _validate_staged_wavs(
             details = audio_info(str(output))
         except Exception as error:
             raise ValueError(f"Staged output has an invalid WAV header: {output.name}") from error
-        if details.format != "WAV":
+        if details.format not in {"WAV", "WAVEX"}:
             raise ValueError(
                 f"Staged output is not a WAV container: {output.name}"
             )
